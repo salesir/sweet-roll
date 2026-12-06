@@ -1,0 +1,422 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #ffe8e4;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #46203a;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+#scene { display: block; width: 100%; height: 100%; }
+
+#hud {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  display: flex;
+  gap: 26px;
+  align-items: flex-start;
+  padding: 16px 22px;
+  pointer-events: none;
+  text-shadow: 0 1px 4px rgba(255, 255, 255, 0.8);
+}
+
+.stat { display: flex; flex-direction: column; line-height: 1.1; }
+.stat.right { margin-left: auto; align-items: flex-end; }
+
+/* Small to LOOK at, not small to hit. It was asked for small, and it is:
+   12px lettering, no taller than the word "Rolled up" above the count. But
+   the box around it is 44 across and 44 down, which is the floor for a
+   thumb, so the restraint is all in the paint and none of it in the
+   target. The bar itself takes no clicks; this one child takes them. */
+#toMenu {
+  margin-left: 16px;
+  pointer-events: auto;
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.80);
+  color: #46203a;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  text-shadow: none;
+  cursor: pointer;
+  box-shadow: 0 2px 9px rgba(120, 40, 90, 0.20);
+}
+
+#toMenu:hover { background: #fff; }
+#toMenu:focus-visible { outline: 3px solid #46203a; outline-offset: 3px; }
+
+.k {
+  font-size: 11px;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  opacity: 0.62;
+  font-weight: 650;
+}
+
+.v {
+  font-size: clamp(22px, 4.2vw, 34px);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The game says nothing. Every message it used to put on screen - what you
+   just rolled up, why a thing would not move, how many pieces came off - is
+   gone, and the sound and the shake carry it instead.
+
+   This one element stays because it is NOT on screen: it is read only by a
+   screen reader, which otherwise gets a silent game. */
+#say {
+  position: fixed;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The wind-up, as a bar. Its LENGTH says how much you have; the colour is
+   only decoration, so it still reads with no colour vision at all. */
+#charge {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  width: min(300px, 62vw);
+  height: 12px;
+  border-radius: 999px;
+  /* an outline, so an EMPTY bar still reads against a pale floor */
+  background: rgba(255, 255, 255, 0.82);
+  border: 1.5px solid rgba(122, 44, 92, 0.30);
+  box-shadow: 0 2px 8px rgba(120, 40, 90, 0.18);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#chargeFill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffc23d, #ff4d7e);
+}
+
+#charge.full #chargeFill { background: linear-gradient(90deg, #ff4d7e, #a93bff); }
+
+#mute {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  min-width: 112px;
+  min-height: 56px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  color: #46203a;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(120, 40, 90, 0.2);
+}
+
+#mute:hover { background: #fff; }
+#mute[aria-pressed="true"] { opacity: 0.62; }
+
+#debug {
+  position: fixed;
+  right: 12px;
+  bottom: 82px;
+  margin: 0;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(16, 22, 32, 0.84);
+  color: #cfe3f5;
+  font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre;
+  pointer-events: none;
+}
+
+#debug[hidden] { display: none; }
+
+#oops {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  text-align: center;
+  font-size: 17px;
+  line-height: 1.6;
+  background: #ffe8e4;
+}
+
+#oops[hidden] { display: none; }
+
+
+
+/* ---------- the way in ----------
+
+   Two choices and nothing else, because the panel exists to stop you
+   diving into a half-stocked shop, not to be a place to spend time.
+
+   The bay drops DOWN over the top of the screen and stops two thirds of
+   the way, leaving the bottom third showing: that gap is the stage, and
+   the ball rolls across the canvas behind it. Hence the brown - the panel
+   and the stage are the same cocoa, so the join does not read as a panel
+   over a game, it reads as one room. */
+#menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 40;
+  background: rgba(38, 24, 16, 0.55);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+#menu[hidden] { display: none; }
+
+#menu .card {
+  width: min(420px, calc(100vw - 32px));
+  padding: 26px 24px 22px;
+  border-radius: 20px;
+  background: #fffaf4;
+  box-shadow: 0 18px 50px rgba(40, 20, 10, 0.34);
+  text-align: center;
+}
+
+#menu h1 {
+  margin: 0 0 12px;
+  font-size: 34px;
+  letter-spacing: -0.01em;
+  color: #46240f;
+}
+
+#fill {
+  margin: 0 0 10px;
+  font-size: 15px;
+  color: #7a5a44;
+}
+
+#menu .bar {
+  height: 9px;
+  margin: 0 auto 20px;
+  border-radius: 99px;
+  background: #ead9c9;
+  overflow: hidden;
+}
+
+#fillBar {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ff8a4c, #ff4f8b);
+  transition: width 0.25s linear;
+}
+
+#menu .acts { display: grid; gap: 10px; }
+
+/* Big, high-contrast and far apart: this is the one screen everybody
+   touches, including the people this game is being built for. */
+.big {
+  min-height: 56px;
+  padding: 14px 20px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: #ff4f8b;
+  color: #fff;
+  font: 600 20px/1.2 inherit;
+  cursor: pointer;
+}
+
+.big.alt { background: #fff1e4; color: #46240f; border-color: #e0c2a8; }
+.big:hover { filter: brightness(1.06); }
+.big:focus-visible { outline: 3px solid #1b2a4a; outline-offset: 3px; }
+
+/* ---------- the bay ---------- */
+/* Seventy per cent of the height, because drawBay puts the floor of the
+   stage at thirty - the panel stops exactly where the brown floor starts,
+   and the ball rolls along the join. */
+#bay {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 70vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 16px 22px;
+  background: #4f2f1b;
+  color: #ffeedd;
+  text-align: center;
+  box-shadow: 0 14px 34px rgba(20, 10, 4, 0.5);
+  animation: bayDrop 0.28s ease-out;
+}
+
+#bay[hidden] { display: none; }
+
+@keyframes bayDrop { from { transform: translateY(-100%); } to { transform: none; } }
+
+#bay h2 { margin: 0 0 4px; font-size: 22px; }
+
+#bayWhat {
+  margin: 0 0 14px;
+  min-height: 1.4em;
+  font-size: 15px;
+  color: #e4c3a7;
+}
+
+#bayList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+/* A swatch would be colour carrying the whole message, so every one of
+   these is a swatch AND its name, and the chosen one is marked by a ring
+   and a tick, not by being the bright one. */
+.ball {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 52px;
+  padding: 9px 15px 9px 10px;
+  border: 2px solid #7b513a;
+  border-radius: 13px;
+  background: #6a4128;
+  color: #ffeedd;
+  font: 600 16px/1.2 inherit;
+  cursor: pointer;
+}
+
+.ball i {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset -4px -5px 0 rgba(0, 0, 0, 0.22),
+              inset 3px 3px 0 rgba(255, 255, 255, 0.5);
+}
+
+.ball[aria-checked="true"] {
+  border-color: #ffd9a8;
+  background: #8a5433;
+}
+
+.ball[aria-checked="true"]::after { content: "\2713"; font-size: 18px; }
+.ball:focus-visible { outline: 3px solid #ffd9a8; outline-offset: 3px; }
+
+#btnBack { width: min(280px, 100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  #bay { animation: none; }
+  #fillBar { transition: none; }
+}
+
+/* With the bay down there is nothing to dim: the stage below it IS the
+   canvas, and a scrim over that would fog the ball you are choosing. */
+#menu.open { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+#menu.open .card { display: none; }
+
+/* Nothing from the game reads while the way in is up. */
+body.menu #hud, body.menu #charge { display: none; }
+
+/* ---------- the thumb stick, and the red button ----------
+
+   Both are fixed to the bottom corners and both are big enough to hit
+   without looking: 132px of base and 92px of button, against the 44px
+   anybody's guidance asks for.
+
+   The stick is drawn only on a touch device - `body.touch`, set from
+   pointer: coarse and a real touch point, not from sniffing the browser's
+   name. On a desktop the keys and the mouse already do it and a thumb
+   stick would just be in the way. */
+#pad {
+  position: fixed;
+  left: 18px;
+  bottom: max(18px, env(safe-area-inset-bottom, 0px));
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.52);
+  border: 2px solid rgba(122, 44, 92, 0.26);
+  box-shadow: 0 4px 16px rgba(120, 40, 90, 0.18);
+  touch-action: none;
+}
+
+#pad[hidden] { display: none; }
+
+#padKnob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 58px;
+  height: 58px;
+  margin: -29px 0 0 -29px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid rgba(122, 44, 92, 0.34);
+  box-shadow: inset -4px -6px 0 rgba(0, 0, 0, 0.10);
+}
+
+/* RED, AND ALSO LABELLED. The colour is the thing that was asked for and
+   the word is the thing that makes it readable without colour vision. */
+#boost {
+  position: fixed;
+  right: 14px;
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  width: 92px;
+  height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  border: 3px solid #a3122f;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #ff6a6a, #e01b3c 62%, #b8102c);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(150, 20, 50, 0.38);
+  touch-action: none;
+}
+
+#boost b { font-size: 18px; font-weight: 800; letter-spacing: 0.06em; }
+#boost[aria-pressed="true"] {
+  background: radial-gradient(circle at 36% 30%, #ffd0a0, #ff6a2a 60%, #e03a10);
+  box-shadow: 0 2px 8px rgba(150, 20, 50, 0.5);
+}
+#boost:focus-visible { outline: 3px solid #46203a; outline-offset: 4px; }
+/* burnt down to your opening size: the button is still there, and it is
+   plainly spent */
+#boost.spent { filter: grayscale(0.75); opacity: 0.55; }
+
+/* Where there are thumbs the bar gets out of their way - above both of
+   them, not between them. Measured on a 375x812 phone: the stick's top
+   edge is at 662 and the button's at 638, so the bar sits at 604 and
+   touches neither. */
+body.touch #charge { bottom: calc(196px + env(safe-area-inset-bottom, 0px)); }
+body.touch #mute { min-width: 96px; font-size: 14px; }
+
+body.menu #pad, body.menu #boost { display: none; }

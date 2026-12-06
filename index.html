@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sweet Roll</title>
+<link rel="stylesheet" href="css/style.css?v=31">
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud">
+  <div class="stat"><span class="k">Size</span><span class="v" id="vSize">7mm</span></div>
+  <div class="stat"><span class="k">Weight</span><span class="v" id="vMass">43g</span></div>
+  <div class="stat right"><span class="k">Rolled up</span><span class="v" id="vCount">0</span></div>
+  <!-- The way back out. It rides in the top bar AFTER the count, so it can
+       never land on top of a number whatever the number grows to, and it
+       is the only thing in the bar you can press. -->
+  <button id="toMenu" type="button" title="Back to the menu (Esc)">Menu</button>
+</div>
+
+<div id="charge" role="img" aria-label="Momentum"><i id="chargeFill"></i></div>
+
+<button id="mute" type="button" aria-pressed="false">Sound on</button>
+
+<!-- The way in. Nobody is dropped into a shop that is still being
+     stocked: the world keeps filling behind this panel, and the line
+     under the title says how far along it is, in words as well as in the
+     width of the bar. -->
+<div id="menu" role="dialog" aria-modal="true" aria-label="Sweet Roll">
+  <div class="card">
+    <h1>Sweet Roll</h1>
+    <p id="fill" role="status" aria-live="polite">Stocking the shop…</p>
+    <div class="bar" role="img" aria-hidden="true"><i id="fillBar"></i></div>
+    <div class="acts">
+      <button id="btnPlay" type="button" class="big">Play</button>
+      <button id="btnBalls" type="button" class="big alt"
+              aria-expanded="false" aria-controls="bay">Balls</button>
+    </div>
+  </div>
+
+  <div id="bay" hidden>
+    <h2 id="bayTitle">Pick a ball</h2>
+    <p id="bayWhat">Gumball — hot pink, high shine, white swirl</p>
+    <div id="bayList" role="radiogroup" aria-labelledby="bayTitle"></div>
+    <button id="btnBack" type="button" class="big">Done</button>
+  </div>
+</div>
+
+<!-- The thumb controls, and they appear where there are thumbs.
+
+     Dragging anywhere on the canvas has always steered, which works on a
+     phone and cannot be FOUND on one - there is nothing to tell you it is
+     there. So a touch device gets a stick it can see. It drives the same
+     drag the canvas does; it is just drawn.
+
+     The red button is the other half: hold it and you go faster, and it is
+     paid for out of your own sugar, which comes off the back of the ball
+     as sweets on the floor. What it costs is on the bar, not on its face:
+     the bar empties as you hold it, and the button goes grey when there
+     is nothing left to spend. -->
+<div id="pad" hidden aria-hidden="true"><i id="padKnob"></i></div>
+<button id="boost" type="button" aria-pressed="false"
+        title="Hold to go faster. It costs you sugar.">
+  <b>BOOST</b>
+</button>
+
+<p id="say" role="status" aria-live="polite"></p>
+<pre id="debug" hidden></pre>
+<div id="oops" hidden></div>
+
+<script src="js/vmath.js?v=31"></script>
+<script src="js/phys.js?v=31"></script>
+<script src="js/world.js?v=31"></script>
+<script src="js/cam.js?v=31"></script>
+<script src="js/sound.js?v=31"></script>
+<script src="js/gl.js?v=31"></script>
+<script src="js/render.js?v=31"></script>
+<script src="js/main.js?v=31"></script>
+</body>
+</html>
