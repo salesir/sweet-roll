@@ -59,6 +59,12 @@
     'uniform vec3 uEye;',
     'uniform vec3 uSky;',
     'uniform vec3 uBounce;',
+    'uniform float uTime;',
+    /* where the ball is, and how big: a lake needs it to put a wake round
+       it, and there is only ever one ball, so it is a uniform and not a
+       per-instance channel */
+    'uniform vec2 uBall;',
+    'uniform float uBallR;',
     'out vec4 frag;',
     'void main() {',
     '  vec3 n = normalize(vNrm);',
@@ -175,24 +181,113 @@
        spot: a derivative taken after a discard in non-uniform flow is
        undefined, and this shader is nothing but fwidth. */
     '  float kill = 0.0;',
-    '  if (mat == 10 || mat == 11) {',
+    '  if (mat == 10 || mat == 11 || mat == 16) {',
     '    float sd = vCol.a;',
     '    float rr = length(vObj.xz);',
     '    float an = atan(vObj.z, vObj.x);',
     '    float n1 = floor(2.0 + sd * 4.0);',
     '    float n2 = floor(5.0 + fract(sd * 7.3) * 6.0);',
+    /* 16 is the same pour landed on something ROUND - on you. A spill
+       on the floor spreads into arms; a drop that hits a ball three
+       times its width wraps and stays a drop, and at that size the arms
+       read as a green star stuck on rather than as something wet. So 16
+       keeps the wobble and loses most of its depth. */
+    '    float lift16 = mat == 16 ? 1.0 : 0.0;',
+    '    float lob = mix(1.0, 0.30, lift16);',
     '    float lim = 0.80',
-    '              + 0.20 * sin(an * n1 + sd * 37.0)',
-    '              + 0.11 * sin(an * n2 - sd * 53.0)',
-    '              + 0.05 * sin(an * 17.0 + sd * 71.0);',
+    '              + 0.20 * lob * sin(an * n1 + sd * 37.0)',
+    '              + 0.11 * lob * sin(an * n2 - sd * 53.0)',
+    '              + 0.05 * lob * sin(an * 17.0 + sd * 71.0);',
     '    if (rr > lim) kill = 1.0;',
     /* a tide line where it has crept out and dried, and the darker,
        deeper middle - both polar, both from the same angle */
     '    float edge = smoothstep(lim - 0.26, lim, rr);',
-    '    base = mix(base * 0.78, base * 1.22, edge);',
+    '    base = mix(base * mix(0.78, 0.92, lift16), base * mix(1.22, 1.08, lift16), edge);',
+    /* The dried film is ARMS: a dark stripe every few degrees, running
+       out from the middle. On a puddle you are rolling over it reads as
+       a splat drying. Shrunk to a thumbnail on the ball it reads as a
+       green pom-pom, which is what it looked like, so 16 does without
+       it and spends the contrast on the wet edge instead. */
     '    float film = sin(an * (n2 + 3.0) + rr * 9.0 + sd * 19.0);',
     '    float af = max(fwidth(film), 0.04);',
-    '    base *= 1.0 - smoothstep(-af, af, film - 0.3) * 0.30;',
+    '    base *= 1.0 - smoothstep(-af, af, film - 0.3) * 0.30 * (1.0 - lift16);',
+    '  }',
+    /* 17: a LAKE.
+
+       Not a puddle grown large. A puddle's outline is arms and its
+       surface is a drying film, and both of those are features of
+       something the size of a sweet; scaled up to twenty ball-widths
+       they read as a painted star on the floor. A lake is read from its
+       SURFACE: a coast that wanders a few per cent, rings running out
+       across it, a cross swell, and a sheen that moves. Everything here
+       is in vObj, so rr is 0..1 across the whole thing whatever its real
+       size, and a lake looks like a lake however big you are.
+
+       The ripple also tilts `n`, which is the part that matters: these
+       meshes are flat on top, so without a bent normal the light is
+       identical over the whole surface and no amount of tinting makes it
+       wet. With it, the specular runs about as the swell moves.
+
+       `fade` is the filter. The swell is 26 rings and 17 waves across a
+       thing that can be at the horizon, so at a distance it crosses more
+       than a pixel per step and would crawl with sparkle. fwidth says
+       how fast it is moving on screen and the pattern flattens out where
+       that gets close to one. */
+    '  if (mat == 17) {',
+    '    float sd = vCol.a;',
+    '    float rr = length(vObj.xz);',
+    '    float an = atan(vObj.z, vObj.x);',
+    '    float lim = 0.94',
+    '              + 0.045 * sin(an * 3.0 + sd * 31.0)',
+    '              + 0.025 * sin(an * 5.0 - sd * 17.0)',
+    '              + 0.012 * sin(an * 11.0 + sd * 53.0);',
+    '    if (rr > lim) kill = 1.0;',
+    '    float t = uTime;',
+    '    float p1 = rr * 26.0 - t * 1.9 + sd * 7.0;',
+    '    float p2 = vObj.x * 9.0 + vObj.z * 13.0 + t * 1.3;',
+    '    float p3 = vObj.x * 17.0 - vObj.z * 7.0 - t * 2.4;',
+    /* THE WAKE, and it is the thing that makes a lake worth being in.
+
+       Rings running out from the ball, because the ball is the only thing
+       in the shop that could have made them. Without it the surface moves
+       on its own and you are a sticker on a picture of water; with it the
+       water is doing something BECAUSE of you, which is the whole of
+       "fun to splash around in". Measured in ball radii, so the rings are
+       the same size relative to you at seven millimetres and at a
+       hundred metres. */
+    '    vec2 rel = (vWorld.xz - uBall) / max(uBallR, 0.0001);',
+    '    float dw = length(rel);',
+    '    float pw = dw * 2.4 - t * 5.5;',
+    '    float ring = exp(-dw * 0.16);',
+    '    float swell = sin(p1) * 0.38 + sin(p2) * 0.22 + sin(p3) * 0.20',
+    '               + sin(pw) * ring * 1.70;',
+    '    float fade = 1.0 - smoothstep(0.35, 1.20, fwidth(swell));',
+    '    swell *= fade;',
+    '    float ir = 1.0 / max(rr, 0.001);',
+    '    vec2 rdir = rel * (1.0 / max(dw, 0.0001));',
+    '    float gw = cos(pw) * ring * 16.0;',
+    '    float gx = cos(p1) * 11.7 * vObj.x * ir + cos(p2) * 1.98',
+    '             + cos(p3) * 3.40 + gw * rdir.x;',
+    '    float gz = cos(p1) * 11.7 * vObj.z * ir + cos(p2) * 2.86',
+    '             - cos(p3) * 1.40 + gw * rdir.y;',
+    '    n = normalize(n + vec3(gx, 0.0, gz) * 0.022 * fade);',
+    /* SHALLOW AT THE SHORE, and that is what stops it reading as a
+       slab of jelly the size of a street. Drawn at full tint it was one:
+       an opaque brown wall with a shine on it. A liquid lying on a white
+       floor is the floor showing through it, most at the edge where there
+       is least of it, so the tint is mixed INTO the icing rather than
+       painted over it. There is no transparency here and there does not
+       need to be - the floor under a lake is the same white everywhere,
+       so mixing towards it is exactly what seeing through it would do. */
+    '    float deep = 1.0 - rr / lim;',
+    '    base = mix(icing, base, 0.30 + 0.62 * smoothstep(0.0, 0.42, deep));',
+    '    base *= 1.0 + swell * 0.17;',
+    '    base += vec3(smoothstep(0.68, 1.0, swell) * 0.32);',
+    /* and a wide line of foam at the water's edge, which also hides the
+       hard pixel edge the discard leaves behind */
+    '    float foam = smoothstep(lim - 0.055, lim - 0.020, rr)',
+    '               * (1.0 - smoothstep(lim - 0.012, lim, rr));',
+    '    base = mix(base, vec3(1.0), foam * 0.80);',
     '  }',
     /* 10 on its own: something chemical. Bubbles sitting on the surface,
        and a cold sheen rather than a sugary one. */
@@ -206,12 +301,16 @@
     '    base = mix(base, base * 0.55 + 0.10, bub * 0.85);',
     '  }',
     /* 11 on its own: something poured and still moving, with a skin */
-    '  else if (mat == 11) {',
+    '  else if (mat == 11 || mat == 16) {',
+    '    float sl = mat == 16 ? 1.0 : 0.0;',
     '    float rr2 = length(vObj.xz);',
-    '    float sw = sin(rr2 * 15.0 - atan(vObj.z, vObj.x) * 2.0 + vCol.a * 23.0);',
+    '    float sw = sin(rr2 * mix(15.0, 7.0, sl) - atan(vObj.z, vObj.x) * 2.0',
+    '                   + vCol.a * 23.0);',
     '    float as = max(fwidth(sw), 0.04);',
-    '    base *= 1.0 - smoothstep(-as, as, sw) * 0.22;',
-    '    base += base * smoothstep(0.2, 1.0, vObj.y) * 0.22;',
+    '    base *= 1.0 - smoothstep(-as, as, sw) * mix(0.22, 0.09, sl);',
+    /* a wet highlight off the dome, which is most of what says LIQUID at
+       the size one of these is on the ball */
+    '    base += base * smoothstep(0.2, 1.0, vObj.y) * mix(0.22, 0.46, sl);',
     '  }',
     /* 12: a fruit strip laid down as a slide - segments across the way you
        travel. The tint says which sweet: a rainbow strip, a liquorice
@@ -368,6 +467,93 @@
     '  col = mix(col, vec3(1.00, 0.93, 0.99), spark * 0.92);',
     '  a = min(1.0, a + spark * 0.55);',
     '  frag = vec4(col, a);',
+    '}'
+  ].join('\n');
+
+  /* ---------- the light around a power-up ----------
+
+     A prize has to be seen from across the shop, and the sweet itself
+     cannot do it: it is the same size and the same shading as the food.
+     So it gets light, which nothing else in the game has.
+
+     ADDITIVE LIGHT DOES NOT WORK HERE, and that is worth writing down:
+     this shop is white icing under a white sky, so adding to it adds
+     nothing - the first cut of this was invisible from four feet away.
+     What reads on white is SATURATION. So the glow paints its own colour
+     over the background instead of brightening it, and the brightness is
+     spent on a small hot middle and on rays.
+
+     Three pieces, one shader, chosen by vStyle.y:
+
+       the HALO, a sphere with no surface, shaded by how much of it the
+       eye looks through, so it has no edge to give it away;
+       the RAYS, which are the same halo spiked in SCREEN space - the one
+       thing in the game that is drawn flat to the camera, because a star
+       of light is a thing that happens in your eye, not in the world;
+       the POOL, a ring of colour on the floor beneath it, which is what
+       tells you where a prize stands when a sweet is in the way.
+
+     None of them writes depth: light hides nothing behind it. */
+  var HALO_FS = [
+    '#version 300 es',
+    'precision highp float;',
+    'in vec4 vCol;',
+    'in vec4 vStyle;',          /* radius, pool?, strength, phase */
+    'in vec3 vWorld;',
+    'in vec3 vObj;',
+    'uniform mat4 uViewProj;',
+    'uniform vec3 uEye;',
+    'uniform float uTime;',
+    'uniform float uCalm;',
+    'uniform float uAspect;',
+    'out vec4 frag;',
+    'void main() {',
+    '  float R = max(vStyle.x, 1e-4);',
+    '  float ph = vStyle.w * 6.2832;',
+    '  float beat = 0.82 + 0.18 * sin(uTime * 3.1 + ph);',
+    '  beat += 0.05 * sin(uTime * 11.0 + ph * 2.3);',
+    '  beat = mix(1.0, beat, uCalm);',
+    /* DEEPENED, and that is not a taste call: the prize colours are
+       pastel, the shop is icing, and a pale glow on a pale floor is no
+       glow. Dropped a fifth and pushed away from grey, gold stops being
+       another marshmallow and becomes amber. */
+    '  float lum = dot(vCol.rgb, vec3(0.299, 0.587, 0.114));',
+    '  vec3 col = clamp(mix(vec3(lum), vCol.rgb, 1.45) * 0.80, 0.0, 1.0);',
+    '  float a;',
+    '  if (vStyle.y > 0.5) {',
+    /* the pool: a ring, hollow in the middle so it rings the prize
+       rather than washing it out */
+    '    float rr = length(vObj.xz);',
+    '    float ring = smoothstep(0.30, 0.74, rr) * (1.0 - smoothstep(0.80, 1.0, rr));',
+    '    float fill = (1.0 - smoothstep(0.0, 0.86, rr)) * 0.30;',
+    '    a = (ring * 0.78 + fill) * vStyle.z * beat;',
+    '  } else {',
+    /* how near the eye ray passes the middle of the glow: 1 dead on, 0
+       at the rim, with no mesh edge anywhere in the answer */
+    '    vec3 c = vWorld - vObj * R;',
+    '    vec3 ray = normalize(vWorld - uEye);',
+    '    vec3 ec = c - uEye;',
+    '    float tc = dot(ec, ray);',
+    '    float bb = sqrt(max(0.0, dot(ec, ec) - tc * tc));',
+    '    float k = clamp(1.0 - bb / R, 0.0, 1.0);',
+    '    if (k <= 0.002) discard;',
+    '    float core = pow(k, 3.0);',
+    '    float wide = pow(k, 0.75);',
+    /* the star. Both points go through the same matrix, so this is the
+       direction out from the prize ON SCREEN, aspect corrected. */
+    '    vec4 cc = uViewProj * vec4(c, 1.0);',
+    '    vec4 pc = uViewProj * vec4(vWorld, 1.0);',
+    '    vec2 d2 = (pc.xy / pc.w - cc.xy / cc.w) * vec2(uAspect, 1.0);',
+    '    float an = atan(d2.y, d2.x) + uTime * 0.35 * uCalm + ph;',
+    '    float spike = pow(abs(sin(an * 3.0)), 9.0)',
+    '                + pow(abs(sin(an * 3.0 + 1.5708)), 22.0) * 0.5;',
+    '    float rays = spike * wide * (1.0 - core) * 0.95;',
+    '    a = (core * 0.74 + wide * 0.38 + rays) * vStyle.z * beat;',
+    /* only the very middle goes white: the rest keeps its colour, which
+       is the only thing that shows against icing */
+    '    col = mix(col, vec3(1.0), pow(k, 7.0) * 0.85);',
+    '  }',
+    '  frag = vec4(col, clamp(a, 0.0, 1.0));',
     '}'
   ].join('\n');
 
@@ -646,6 +832,11 @@
      than the top of the sky, because a sweet shop's far wall catches more
      bounce off the floor than its ceiling does - but nothing fades into
      it any more. There is no fog. */
+  /* Geliton: a green that is nobody else's. Checked against the two floor
+     tiles the way every ground feature here has to be - it is the thing a
+     new player is meant to spot first, so it cannot be another pastel. */
+  var GEL_COL = [0.20, 0.80, 0.52];
+
   var SKY_TOP = [0.38, 0.66, 0.99];
   var SKY_HORIZON = [0.81, 0.78, 0.94];
   var AMB_SKY = [0.92, 0.95, 1.00];
@@ -720,6 +911,7 @@
     this.skyProg = G.program(gl, SKY_VS, SKY_FS);
     this.trailProg = G.program(gl, VS, TRAIL_FS);
     this.auraProg = G.program(gl, VS, AURA_FS);
+    this.haloProg = G.program(gl, VS, HALO_FS);
     this.skyVao = gl.createVertexArray();
 
     /* One batch per SHAPE. A jawbreaker is a sphere because it is a sphere,
@@ -750,9 +942,30 @@
        put the worst frame at 739 boxes, 949 orbs, 80 rings, 228 worms, 172
        stars, and of the ground features at most 4 of any one kind. */
     this.puddles = new G.Batch(gl, G.spillMesh(), 24);
+    /* A lake fills the screen when you are standing in one, so its rim
+       gets segments a puddle has no use for; there is only ever one or
+       two of them down. */
+    this.lakeDiscs = new G.Batch(gl, G.spillMesh(256, 12), 8);
     this.ramps = new G.Batch(gl, G.rampMesh(), 24);
     this.pipes = new G.Batch(gl, G.pipeMesh(), 32);
-    this.grounds = [this.puddles, this.ramps, this.pipes];
+    /* GELITON, in both the places it appears.
+
+       `blobs` are the ones lying about on the floor and `stuckGel` are the
+       splats they leave on the ball. Both are the spill mesh - a dome that
+       tapers only at the very rim, which is what a liquid standing on a
+       flat surface does - rather than any of the five sweet shapes, and
+       both are shaded as poured sugar. That is the whole of "it should
+       stick like a liquid and not like the cubes": a different mesh and a
+       different material, not the same lump in a different colour. */
+    this.blobs = new G.Batch(gl, G.spillMesh(44, 4), 96);
+    /* the liquid showing in the sweets that have some: the tea in the
+       teacup, the caramel in the bar */
+    this.fills = new G.Batch(gl, G.spillMesh(30, 3), 140);
+    this.stuckGel = new G.Batch(gl, G.spillMesh(28, 3), 90);
+    /* FIRST in the list, so a lake draws under the blobs and the spills
+       that sit at its edge rather than over them. */
+    this.grounds = [this.lakeDiscs, this.puddles, this.ramps, this.pipes,
+                    this.blobs];
     /* THERE IS NO BACKDROP ANY MORE, and that is the point.
 
        There was a ring of tall sweets drawn at the draw edge to stand in
@@ -794,6 +1007,10 @@
     this.trailSp = 0;          /* how fast it was going then */
     this.trailWas = -1;        /* the skin it was laid by */
     this.trailT = -1;          /* and the clock it was laid against */
+    /* The light on a power-up: the glow in the air, and the pool it
+       throws on the floor. One each, and a couple spare. */
+    this.halos = new G.Batch(gl, orb, 12);
+    this.pools = new G.Batch(gl, G.spillMesh(40, 2), 12);
     this.aura = new G.Batch(gl, orb, 1);
     this.auraAt = new Float32Array(3);
     this.auraMode = 0; this.auraR = 1; this.auraBallR = 1;
@@ -825,6 +1042,8 @@
     this.skin = 0;                  /* which of BALLS you are playing as */
     this.w = 1; this.h = 1;
     this.calm = false;
+    this.wave = 0;
+    this.ballX = 0; this.ballZ = 0; this.ballRad = 1;
 
     /* the shadow projection: drop every point onto y=0 along the light */
     var L = this.light;
@@ -950,11 +1169,11 @@
        and they are not the same effect in two colours - see the mode
        branch in AURA_FS. */
     { id: 'raspberry', name: 'Blue raspberry',
-      say: 'Deep blue — a shield that crackles as you wind up',
+      say: 'Deep blue, in a shield that crackles',
       shell: 'field', fogCol: [0.40, 0.80, 1.00], sparkCol: [0.78, 0.95, 1.00],
       col: [0.20, 0.47, 0.95], gloss: 1.6, mat: 15 },
     { id: 'sherbet', name: 'Sherbet lemon',
-      say: 'Yellow, banded in white — sits in a golden haze, and it sparks',
+      say: 'Yellow and white, in a golden haze',
       shell: 'fog', fogCol: [1.00, 0.78, 0.26], sparkCol: [1.00, 0.97, 0.80],
       swatch: 'repeating-linear-gradient(rgb(252,209,56) 0 5px, ' +
               'rgb(253,250,243) 5px 10px)',
@@ -966,7 +1185,7 @@
        two read as one sweet and not as two effects that landed on the
        same ball. */
     { id: 'liquorice', name: 'Liquorice',
-      say: 'Nearly black — a violet haze that sparks, over a neon pink line',
+      say: 'Black, in a violet haze, leaves a pink line',
       shell: 'fog', fogCol: [0.40, 0.26, 0.54], sparkCol: [1.00, 0.38, 0.74],
       trail: true, trailCol: [1.00, 0.16, 0.62],
       col: [0.26, 0.20, 0.31], gloss: 2.2, mat: 15 }
@@ -993,6 +1212,23 @@
      that does not turn, which is the whole reason the arcs climb while the
      ball rolls underneath them */
   var _qid = M.quat(), _tp = M.v3();
+
+  /* Turn +y onto `d`. The spill mesh stands up its own +y, so this is what
+     lays a splat flat against the ball's skin wherever it landed, with the
+     dome of it pointing out. Axis is cross(up, d) = (d.z, 0, -d.x), which
+     is degenerate only straight up or straight down - and those two need
+     no turn and half a turn respectively. */
+  function qToDir(out, dx, dy, dz) {
+    var ax = dz, az = -dx;
+    var len = Math.sqrt(ax * ax + az * az);
+    if (len < 1e-6) {
+      M.qAxisAngle(out, 1, 0, 0, dy >= 0 ? 0 : Math.PI);
+      return out;
+    }
+    var c = dy < -1 ? -1 : (dy > 1 ? 1 : dy);
+    M.qAxisAngle(out, ax / len, 0, az / len, Math.acos(c));
+    return out;
+  }
   /* Past the full-density disc, how small a thing may be and still be
      drawn: its size over its distance, so it is an ANGLE. 0.012 radians is
      about seven pixels of a six-hundred-pixel screen, which is the size a
@@ -1141,6 +1377,7 @@
     var f2 = far * far;
 
     for (i = 0; i < this.shapes.length; i++) this.shapes[i].reset();
+    this.fills.reset();
     for (i = 0; i < world.bodies.length; i++) {
       o = world.bodies[i];
       var dx = o.p[0] - b.p[0], dz = o.p[2] - b.p[2];
@@ -1191,6 +1428,24 @@
       var sk = W.skin(o.tier, o.skin);
       putStyle(bat.data, off, sk,
         gloss(o.tier) * (movable ? 1 : 0.32), sk[3], fl, bleed(o.tier), sk[4]);
+
+      /* and what is IN it, if anything is. Laid on the top face in the
+         sweet's own frame, so it tips when the sweet tips - until it is
+         tipped far enough to spill, and then there is nothing left to
+         draw. */
+      var fdef = o.spilt ? null : W.fillOf(o.tier, o.skin);
+      if (fdef) {
+        var foff = this.fills.slot();
+        if (foff >= 0) {
+          var fw = (o.h[0] < o.h[2] ? o.h[0] : o.h[2]) * 0.74;
+          _li[0] = 0; _li[1] = o.h[1] * 0.88; _li[2] = 0;
+          M.qRot(_pi, o.q, _li);
+          _pi[0] += o.p[0]; _pi[1] += o.p[1]; _pi[2] += o.p[2];
+          M.mCompose(this.fills.data, foff, o.q, _pi, fw, fw * 0.16, fw);
+          putStyle(this.fills.data, foff, fdef.c, 0.9, 16, 0, 0.5,
+                   (o.skin % 7) / 7);
+        }
+      }
     }
 
     /* ---- the three rare sweets ----
@@ -1201,6 +1456,8 @@
        which is the rule everywhere else in here too. They turn on the spot
        and ride up and down a little so the eye catches them, and under
        reduced motion they simply sit still and glow instead. */
+    this.halos.reset();
+    this.pools.reset();
     for (i = 0; i < world.powers.length; i++) {
       var pu = world.powers[i];
       var pdx = pu.x - b.p[0], pdz = pu.z - b.p[2];
@@ -1219,10 +1476,85 @@
          lit rather than merely brightly painted */
       var glow = this.calm ? 0.42 : 0.30 + 0.22 * Math.sin(age * 5.2);
       putStyle(pbat.data, off, pdef.c, 1.0, 0, glow, 0.30, 1);
+
+      /* and the light. The halo stands three and a half times the prize
+         across, which is wide enough to be seen between two sweets; the
+         pool is wider still and much fainter, so what you catch out of
+         the corner of your eye is a lit patch of floor. */
+      var hoff = this.halos.slot();
+      if (hoff >= 0) {
+        var hr = pu.r * 3.8;
+        _pi[1] = pu.r * 1.35 + bob;
+        M.mCompose(this.halos.data, hoff, _qid, _pi, hr, hr, hr);
+        putStyle(this.halos.data, hoff, pdef.c, hr, 0, 1.0, pu.spin / M.TAU);
+      }
+      var poff = this.pools.slot();
+      if (poff >= 0) {
+        var pr = pu.r * 5.4;
+        _pi[1] = pu.r * 0.02;
+        M.mCompose(this.pools.data, poff, _qid, _pi, pr, pr * 0.004, pr);
+        putStyle(this.pools.data, poff, pdef.c, pr, 1, 0.85, pu.spin / M.TAU);
+      }
     }
 
     /* ---- the ground features ---- */
     for (i = 0; i < this.grounds.length; i++) this.grounds[i].reset();
+    /* The blobs on the floor. A power-up spins and bobs in the air because
+       it is a prize; geliton sits in the dirt and wobbles, because it is
+       lunch. The wobble is volume-preserving - squat and it spreads - so
+       it reads as something with liquid in it rather than something being
+       scaled.
+
+       It fills HERE, under the line above, because the blobs ride in
+       this.grounds so they draw with the floor - and that same list is
+       what that line resets. Filled earlier in the build, as it was, the
+       reset wiped all nine of them and the shop had no geliton in it at
+       all. */
+    for (i = 0; i < world.gels.length; i++) {
+      var gl2 = world.gels[i];
+      var gdx = gl2.x - b.p[0], gdz = gl2.z - b.p[2];
+      if (gdx * gdx + gdz * gdz > v2) continue;
+      off = this.blobs.slot();
+      if (off < 0) continue;
+      var gage = world.time - gl2.born;
+      var sq = this.calm ? 1 : 1 + 0.11 * Math.sin(gage * 3.1 + gl2.wob);
+      var wide = 1 / Math.sqrt(sq);
+      _pi[0] = gl2.x; _pi[1] = gl2.r * 0.02; _pi[2] = gl2.z;
+      M.qAxisAngle(_qi, 0, 1, 0, gl2.wob);
+      M.mCompose(this.blobs.data, off, _qi, _pi,
+                 gl2.r * wide, gl2.r * 0.78 * sq, gl2.r * wide);
+      /* lit from within a little, so it is findable among the sweets
+         without being a glowing pickup */
+      var gsh = this.calm ? 0.16 : 0.12 + 0.08 * Math.sin(gage * 2.2 + gl2.wob);
+      putStyle(this.blobs.data, off, gl2.col || GEL_COL, 0.9, 11, gsh, 0.55,
+               (i % 7) / 7);
+    }
+
+    /* The lakes. Thin: a sheet you roll through, not a pit you fall in,
+       so its depth is a hundredth of its width and the rest of the
+       reading is done by the surface. */
+    this.wave = this.calm ? 0 : world.time;
+    this.ballX = b.p[0]; this.ballZ = b.p[2]; this.ballRad = b.r;
+    /* EVERY lake there is, with no distance cull of its own.
+
+       A lake is twenty-odd ball-widths across and is laid down past the
+       far edge of the world, so cut at the draw radius like a sweet it
+       appeared all at once, a quarter of the screen of water arriving
+       three view-radii away. Drawn from where it is made, you watch it
+       come: a coloured band at the horizon that grows into a shore. The
+       world keeps at most a handful, so this is a handful of instances. */
+    for (i = 0; i < world.lakes.length; i++) {
+      var lk = world.lakes[i];
+      off = this.lakeDiscs.slot();
+      if (off < 0) continue;
+      var lsy = lk.r * 0.010 / 1.9;
+      _pi[0] = lk.x; _pi[1] = lk.r * 0.0008 + lsy * 0.9; _pi[2] = lk.z;
+      M.mCompose(this.lakeDiscs.data, off, _qid, _pi, lk.r, lsy, lk.r);
+      /* high shell, low rim: a lake is a mirror, not a jelly */
+      putStyle(this.lakeDiscs.data, off, lk.col, 0.95, 17, 0, 0.05,
+               lk.seed);
+    }
+
     for (i = 0; i < world.zones.length; i++) {
       var q = world.zones[i];
       var qdx = q.x - b.p[0], qdz = q.z - b.p[2];
@@ -1295,8 +1627,30 @@
     }
 
     for (i = 0; i < this.stuckShapes.length; i++) this.stuckShapes[i].reset();
+    this.stuckGel.reset();
     for (i = 0; i < b.stuck.length; i++) {
       var st = b.stuck[i];
+
+      /* a pour, not a lump: laid along the skin where it landed, with no
+         orientation of its own to keep - a splat has no "up" */
+      if (st.gel) {
+        off = this.stuckGel.slot();
+        if (off < 0) continue;
+        var gsink = b.r - st.hy * 0.90;
+        _li[0] = st.dx * gsink; _li[1] = st.dy * gsink; _li[2] = st.dz * gsink;
+        M.qRot(_pi, b.q, _li);
+        _pi[0] += b.p[0]; _pi[1] += b.p[1]; _pi[2] += b.p[2];
+        qToDir(_qi, st.dx, st.dy, st.dz);
+        M.qmul(_qi, b.q, _qi);
+        M.mCompose(this.stuckGel.data, off, _qi, _pi, st.hx, st.hy, st.hz);
+        /* 16 is the poured-and-still-moving material - the same slow
+           swirl and skin a spill on the floor gets, with its outline
+           nearly round, because this one landed on a ball */
+        putStyle(this.stuckGel.data, off, st.col || GEL_COL, 0.9, 16,
+                 this.calm ? 0 : (1 - st.pop) * 0.5, 0.42, st.skin / 64);
+        continue;
+      }
+
       var sdef = W.tierDef(st.tier);
       var sbat = this.stuckShapes[sdef.s || 0];
       /* sit it on the surface as the ball is NOW, half buried */
@@ -1320,7 +1674,19 @@
     off = this.ball.slot();
     var bs = BALLS[this.skin];
     M.mCompose(this.ball.data, off, b.q, b.p, b.r, b.r, b.r);
-    putStyle(this.ball.data, off, bs.col, bs.gloss, bs.mat, 0, 0.30);
+    /* blend ball base color with water tint while wet */
+    var ballCol;
+    if (b.wetAmount > 0.001) {
+      var wt = b.wetAmount * 0.72;   /* max 72% tint so ball identity stays */
+      ballCol = [
+        bs.col[0] * (1 - wt) + b.wetTint[0] * wt,
+        bs.col[1] * (1 - wt) + b.wetTint[1] * wt,
+        bs.col[2] * (1 - wt) + b.wetTint[2] * wt
+      ];
+    } else {
+      ballCol = bs.col;
+    }
+    putStyle(this.ball.data, off, ballCol, bs.gloss, bs.mat, 0, 0.30);
 
     /* a little wider than the core, to cover the lumps stuck all over it */
     this.ballShadow.reset();
@@ -1443,6 +1809,7 @@
        The slides and straws stand up, and do. */
     this.ramps.draw();
     this.pipes.draw();
+    this.blobs.draw();
     this.ballShadow.draw();
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthFunc(gl.LESS);
@@ -1457,15 +1824,39 @@
     gl.uniform3fv(this.prog.u.uEye, this.eye);
     gl.uniform3fv(this.prog.u.uSky, AMB_SKY);
     gl.uniform3fv(this.prog.u.uBounce, AMB_BOUNCE);
+    gl.uniform1f(this.prog.u.uTime, this.wave);
+    gl.uniform2f(this.prog.u.uBall, this.ballX, this.ballZ);
+    gl.uniform1f(this.prog.u.uBallR, this.ballRad);
     for (si = 0; si < this.shapes.length; si++) this.shapes[si].draw();
+    this.fills.draw();
     for (si = 0; si < this.grounds.length; si++) this.grounds[si].draw();
     this.ball.draw();
     for (si = 0; si < this.stuckShapes.length; si++) this.stuckShapes[si].draw();
+    this.stuckGel.draw();
 
     /* The aura goes last, over everything solid, and writes no depth: it
        is light and not a surface, so nothing behind it should be hidden by
        it. The depth TEST stays on, so a sweet standing in front of the
        ball still covers it. */
+    /* the light on the prizes, before the ball's own */
+    if (this.halos.n || this.pools.n) {
+      gl.useProgram(this.haloProg);
+      gl.uniformMatrix4fv(this.haloProg.u.uViewProj, false, this.vp);
+      gl.uniform3fv(this.haloProg.u.uEye, this.eye);
+      gl.uniform1f(this.haloProg.u.uTime, world.time);
+      gl.uniform1f(this.haloProg.u.uCalm, this.calm ? 0 : 1);
+      gl.uniform1f(this.haloProg.u.uAspect, this.h ? this.w / this.h : 1);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
+      this.pools.draw();
+      this.halos.draw();
+      gl.enable(gl.CULL_FACE);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
     if (this.auraOn) {
       gl.useProgram(this.auraProg);
       gl.uniformMatrix4fv(this.auraProg.u.uViewProj, false, this.vp);
@@ -1564,6 +1955,9 @@
     gl.uniform3fv(this.prog.u.uEye, this.eye);
     gl.uniform3fv(this.prog.u.uSky, AMB_SKY);
     gl.uniform3fv(this.prog.u.uBounce, AMB_BOUNCE);
+    gl.uniform1f(this.prog.u.uTime, this.wave);
+    gl.uniform2f(this.prog.u.uBall, this.ballX, this.ballZ);
+    gl.uniform1f(this.prog.u.uBallR, this.ballRad);
     this.ball.draw();
 
     /* The bay shows what you are choosing, so a ball with an aura has one

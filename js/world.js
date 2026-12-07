@@ -140,9 +140,37 @@
      about 1.3 it stops making any difference: the rule that keeps a ball-wide
      gap between obstacles is what runs out of room, not the counter. */
   var DENSITY = 1.8;
+  /* ---------- keeping the ground ahead of you stocked ----------
+
+     Nothing may be placed inside the draw radius, so everything you ever
+     see arrives by drifting in from the spawn ring, which is only 0.35 of
+     a view radius thick. Standing still that does not matter. Rolling, you
+     cross it in under half a second, and then what comes into view is
+     whatever the fill managed to put there.
+
+     It was not managing. The near quota counted every body within the
+     spawn radius, which includes the whole disc BEHIND you - ground you
+     have already crossed and that is still leased. So a frame could be
+     a thousand bodies over quota while the ring ahead stood empty, and
+     the fill would stop. Measured, drawn bodies at a run: about 1800
+     standing still, 150 to 400 moving. That is the "items all disappear
+     after rolling through somewhere".
+
+     So the ring ahead gets its own count, its own quota and its own
+     budget, and the attempts are thrown into the arc you are heading
+     into rather than all the way round. */
+  var RING_ARC = 1.40;      /* half the arc fed, in radians: 80 deg each side */
+  var RING_TRIES = 96;      /* attempts a frame, on top of the near fill */
+  var RING_MOVING = 0.35;   /* speed, in ball radii a second, that counts as moving */
   /* The generated disc is now three times the area it was, so the rim that
      has to be kept filled is longer and the budget has to match it. */
-  var TRY_PER_FRAME = 240;
+  /* HALVED, because the ring above now does the part that was worth
+     doing. The near fill throws darts at the whole disc and the disc is
+     packed, so it hit about twice in a hundred: 240 darts a frame bought
+     five sweets and cost a millisecond. Measured over three sizes and
+     three seeds: 240 darts and no ring drew 1998 bodies at 2.51ms a step;
+     120 darts and 96 aimed ones draw 2734 at 3.22ms. */
+  var TRY_PER_FRAME = 120;
   /* Measured, because a budget that is too small does not show up as an
      empty shop - it shows up as a thin OUTER RING, the part of the disc the
      generator cannot keep up with as you drive into it. Sweets per square
@@ -206,7 +234,21 @@
      Small mouthfuls are untouched by this; see absorb(). */
   var HEAVY_KEEP = 0.08;
   var GROWTH = 0.70;
-  var _growthK = 0.8879;   /* GROWTH^(1/3): the same factor on a LENGTH */
+  /* THE FIRST STAGE IS WHERE THE GAME IS, so do not let it go by.
+
+     Most of the hand work went into the real rungs - sugar puff up to
+     gobstopper - and at the full rate they go past while you are still
+     working out the controls. So the early rungs feed you less per sweet
+     and you stay among them longer. It is only the sweets: the geliton
+     seeded at the start is deliberately exempt, so the opening still has
+     a fast, legible climb in it before the plateau. */
+  var GROWTH_EARLY = 0.50;
+  /* NINE rungs, not six. A bot that never misses was on rung 8 inside the
+     first minute, so six rungs of easing were spent before the opening had
+     finished - which is the stretch with the most work in it. Nine holds
+     the slower feed through the whole of the early shop. */
+  var GROWTH_EASE = 9;     /* rungs over which it comes up to GROWTH */
+
   /* What share of the bodies on the ground are things you must break or
      tip rather than simply roll over. */
   /* and it is NOT the binding constraint: measured at 0.26, 0.32, 0.38 and
@@ -264,7 +306,24 @@
      it belongs. At a quarter speed you are no longer pottering about; you
      are rolling at something, and rolling at something that will not move
      has to cost. */
-  var SHED_FLOOR = 0.25;   /* a quarter of flat top speed */
+  /* AND IT STARTS HIGHER THAN IT ENDS.
+
+     0.25 is right for someone who knows what a wall looks like. For
+     someone who does not, it means the first thing they learn about the
+     game is that moving costs them - they potter into a chocolate bar at
+     half speed, lose a crumb, and have no idea why. So the floor opens at
+     half speed and closes to a quarter over the first few rungs, by which
+     time you have met the ladder and know the difference between food and
+     furniture. The toughness of the shop rises over the same stretch, so
+     what you are being asked for goes UP while the forgiveness goes
+     down. */
+  var SHED_FLOOR = 0.25;   /* a quarter of flat top speed, once you know */
+  var SHED_FLOOR_NEW = 0.50;  /* half of it, while you are still learning */
+  var SHED_EASE = 10;      /* rungs over which the one becomes the other */
+  /* How much harder the sweets themselves get by the top of the ladder.
+     Toughness of 0 is a soft sweet and stays 0: a marshmallow never
+     becomes brittle, it is just a marshmallow. */
+  var TOUGH_GAIN = 1.50;
   var SHED_FULL = 1.90;    /* a fully wound-up charge */
   /* TWO PIECES, because one curve cannot do both jobs. A knock that crosses
      the floor costs a CRUMB outright, so the floor means what it says at a
@@ -298,6 +357,37 @@
   var SHED_GRACE = 3.0;
   var COOL = 5.0;           // seconds a knocked-off piece stays untouchable
   var SHED_MAX_BITS = 48;
+
+  /* CRUMBS FALL HARDER THAN THE WORLD DOES.
+
+     A shard leaves at a share of the ball's momentum, and a small thing
+     given a big speed has a long flat arc: at the world's own 18 they sail
+     away over the floor and are still in the air when you have gone past.
+     Watched rather than measured, and the report was that they "endlessly
+     float off into space instead of hitting the ground to be consumed",
+     which is the arc described exactly.
+
+     Doubling it halves the time of flight and quarters the distance, so a
+     smash puts its pieces down in front of you where they are food. It is
+     a lie about physics and it is the right lie: the alternative is to
+     throw them more softly, and then a smash has no bang in it. */
+  var SHARD_G = 2.0;
+  /* AND IT HAS TO GROW WITH YOU, which doubling alone did not do.
+
+     Everything in this game scales with the ball except gravity. At 35cm
+     a shard leaves at a few metres a second and 36 brings it down in a
+     third of a second. At twelve metres the same smash throws a chunk at
+     forty, and 36 holds it in the air for over two seconds while you roll
+     on - "some very large items breaking still float over to space",
+     which is that, exactly.
+
+     A throw at speed u under gravity g rises u*u/2g. The throw is a share
+     of your own speed and your speed goes up with your radius, so for a
+     chunk to arc the way it did at the start, g must go up with the
+     radius too. That is all this is. Held at 30x so a late smash still
+     throws something rather than dropping it on the spot. */
+  var SHARD_R0 = 0.35;      /* the radius it was tuned at: the one you start */
+  var SHARD_G_MAX = 30;
 
   /* ---------- getting wedged ---------- */
   /* There was no check for this at all. Once a third of the shop became
@@ -347,10 +437,15 @@
      colour is never the only thing carrying a meaning. They also each ring
      a different note. You can tell them apart with the sound off and the
      colour gone. */
+  /* `does` is the one line the HUD puts up when you take one: what it is
+     for, in four words, not how it works. */
   var POWERS = [
-    { name: 'Sugar high',  secs: 10, s: 2, c: [1.00, 0.84, 0.16], note: 14 },
-    { name: 'Sugar crush', secs: 10, s: 0, c: [1.00, 0.26, 0.40], note: 16 },
-    { name: 'Sugar swell', secs: 10, s: 1, c: [0.40, 0.78, 1.00], note: 12 }
+    { name: 'Sugar high',  secs: 10, s: 2, c: [1.00, 0.84, 0.16], note: 14,
+      does: 'Top gear, no wind up' },
+    { name: 'Sugar crush', secs: 10, s: 0, c: [1.00, 0.26, 0.40], note: 16,
+      does: 'Smash anything, lose nothing' },
+    { name: 'Sugar swell', secs: 10, s: 1, c: [0.40, 0.78, 1.00], note: 12,
+      does: 'Twice your size' }
   ];
   var PW_HIGH = 0, PW_CRUSH = 1, PW_SWELL = 2;
   /* TEN TIMES AS OFTEN: "instead of extremely rare, just rare". The odds
@@ -358,9 +453,11 @@
      the WAIT is: a roll every 4.6 seconds instead of every 46, at the same
      odds, which is one laid out about every 11 seconds instead of every
      110. POWER_MAX still caps how many may be lying about at once. */
-  var POWER_TRY = 4.6;      // seconds between one even being considered
+  /* and three times as often again, with the cap lifted to match: at 3
+     lying about the cap, not the wait, was setting the rate. */
+  var POWER_TRY = 1.53;     // seconds between one even being considered
   var POWER_ODDS = 0.42;    // and most of the time the answer is no
-  var POWER_MAX = 3;        // never more than this many lying about
+  var POWER_MAX = 6;        // never more than this many lying about
   var POWER_GRAB = 0.85;    // extra reach when picking one up, in ball radii
   var POWER_KEEP = 4.0;     // how far one stays put, in draw radii
   var POWER_SIZE = 0.62;    // across, in ball diameters
@@ -379,6 +476,67 @@
      Everything about them is measured in BALL RADII, like everything else
      here, so what you meet stays the same shape of problem as you grow. */
   var ZONE_GOO = 0, ZONE_SYRUP = 1, ZONE_RAMP = 2, ZONE_TUBE = 3;
+
+  /* ---------- the lakes ----------
+
+     A spill is a puddle you roll over. A LAKE is a stretch of the shop
+     where there is nothing but liquid: no sweets, no obstacles, no
+     landmarks, for ten or twenty ball-widths in every direction. You can
+     see where it ends from the middle of it.
+
+     It feeds you, and barely: you cross one for the splashing, not for
+     the mass. Everything else in the game is a thing to break or a thing
+     to eat, so a stretch with nothing to do in it is the only quiet the
+     shop has, which is the whole point of it.
+
+     Its radius is in ball radii like everything else, so a lake is always
+     a lake however big you are. */
+  var LAKE_LO = 7, LAKE_HI = 15;    /* radius at placement, in ball radii */
+  /* HOW MANY ARE KEPT OUT THERE, and it has to be more than one.
+
+     A lake is laid down past the far edge of the world, seven view radii
+     off, which is eight seconds of driving before you reach it - so one
+     lake, placed somewhere in the arc ahead, is one you mostly drive past.
+     Measured at one: no crossings at all in ninety seconds at the two
+     smallest sizes. Three of them cover most of the arc, and you meet one
+     every twenty seconds or so without ever being in water you did not
+     steer into. */
+  var LAKE_WANT = 3;
+  var LAKE_BAND = 2.0;              /* how deep the band it is put down in, in view radii */
+  var LAKE_LEASE = 3.0;             /* ...and how far past the far edge it is kept */
+  var LAKE_TOP = 0.86;              /* your top speed while wading */
+  var LAKE_BLEED = 0.72;            /* and what a second of it costs your run */
+  var LAKE_FEED = 0.004;            /* of your own volume, per second in it */
+  /* AND IN ALL, as a share of your volume when it was made. "Low mass gain"
+     is the request, so this is set against what one good mouthful is worth
+     rather than against anything that sounds reasonable on its own: the
+     biggest sweet you can eat at any size is about a three-hundredth of
+     you, so a WHOLE lake is one of those. tools/lake.js measures the ratio
+     and fails above one and a half. It was 1.10 - a whole second self -
+     which made a lake the best meal in the shop by a factor of seven. */
+  var LAKE_POOL = 0.0045;
+  var LAKE_ARC = 0.90;              /* half the arc placed ahead of you, radians */
+  /* A backstop, in radians across: how big a thing may look and still be
+     cleared to make room for a lake. It should never fire, because a lake
+     is put down past the far edge of the world where there are no bodies
+     at all - see placeLake - and it is here because "should never" and
+     "does not" are different claims. */
+  var LAKE_NOTICE = 0.03;
+  var LAKE_SPLAT = 0.45;            /* seconds between splats thrown over you */
+  var LAKE_EDGE = 0.55;             /* how far in, in ball radii, counts as wading */
+  /* HOW FAR INTO IT YOU SIT, as a share of your radius. Riding on top of
+     a lake is riding on a green floor; sunk an eighth of the way in, with
+     the surface cutting across you, you are IN it. Ramped rather than set,
+     so crossing the shore is a wade and not a step. */
+  var LAKE_SINK = 0.13;
+  var LAKE_WET = 3.0;               /* how fast the sinking follows, per second */
+  var LAKES = [
+    { name: 'blue raspberry', c: [0.26, 0.56, 0.98] },
+    { name: 'limeade',        c: [0.46, 0.88, 0.30] },
+    { name: 'cola',           c: [0.54, 0.31, 0.17] },
+    { name: 'lemonade',       c: [1.00, 0.84, 0.26] },
+    { name: 'cherryade',      c: [0.94, 0.20, 0.34] }
+  ];
   var ZK = [
     /* lo/hi: radius at placement, in ball radii. want: how many are kept
        within the cull disc - so about 57% of this many are in view.
@@ -658,11 +816,14 @@
   W.TIERS = [
     { name: 'sugar puff',   h: [0.07, 0.05, 0.05], d: 80,   t: 0,    c: [1.00, 0.93, 0.60], s: 1, m: 0, v: V.puff },
     { name: 'meringue',     h: [0.04, 0.07, 0.04], d: 200,  t: 240,  c: [1.00, 0.84, 0.90], s: 1, m: 0, v: V.merin },
-    { name: 'chocolate bar', h: [0.11, 0.03, 0.08], d: 1300,  t: 420,  c: [0.46, 0.27, 0.17], s: 0, m: 2, v: V.choc },
+    { name: 'chocolate bar', h: [0.11, 0.03, 0.08], d: 1300,  t: 420,  c: [0.46, 0.27, 0.17], s: 0, m: 2, v: V.choc,
+      fill: { name: 'caramel bar', c: [0.88, 0.54, 0.14], odds8: 4 } },
     { name: 'wafer stick',  h: [0.05, 0.14, 0.05], d: 300,  t: 320,  c: [0.99, 0.84, 0.56], s: 0, m: 6, v: V.wafer },
     { name: 'candy floss',  h: [0.20, 0.18, 0.20], d: 40,   t: 0,    c: [1.00, 0.52, 0.80], s: 1, m: 0, v: V.floss },
-    { name: 'honeycomb',    h: [0.28, 0.26, 0.28], d: 450,  t: 380,  c: [1.00, 0.71, 0.16], s: 0, m: 9, v: V.honey },
-    { name: 'marshmallow',  h: [0.26, 0.42, 0.26], d: 350,  t: 0,    c: [0.84, 1.00, 0.90], s: 0, m: 0, v: V.mallow },
+    { name: 'honeycomb',    h: [0.28, 0.26, 0.28], d: 450,  t: 380,  c: [1.00, 0.71, 0.16], s: 0, m: 9, v: V.honey,
+      fill: { name: 'comb of honey', c: [1.00, 0.70, 0.10], odds8: 4 } },
+    { name: 'marshmallow',  h: [0.26, 0.42, 0.26], d: 350,  t: 0,    c: [0.84, 1.00, 0.90], s: 0, m: 0, v: V.mallow,
+      fill: { name: 'mug of cocoa', c: [0.44, 0.24, 0.13], odds8: 4 } },
     { name: 'macaron',      h: [0.24, 0.48, 0.24], d: 350,  t: 300,  c: [0.78, 0.64, 1.00], s: 1, m: 0, v: V.macar },
     { name: 'gobstopper',   h: [0.30, 0.32, 0.28], d: 1550, t: 9000, c: [0.22, 0.54, 1.00], s: 1, m: 5, v: V.gob },
     { name: 'sugar star',   h: [0.46, 0.11, 0.46], d: 1500, t: 1300, c: [1.00, 0.30, 0.42], s: 4, m: 14, v: V.star },
@@ -670,12 +831,15 @@
     { name: 'jawbreaker',   h: [0.55, 0.55, 0.55], d: 1600, t: 16000, c: [1.00, 0.26, 0.30], s: 1, m: 5, v: V.jaw },
     { name: 'glazed donut', h: [1.45, 0.52, 1.45], d: 330,  t: 0,    c: [0.92, 0.68, 0.40], s: 2, m: 3, v: V.donut },
     { name: 'candy tree',   h: [0.35, 3.00, 0.35], d: 600,  t: 520,  c: [0.30, 0.82, 0.44], s: 0, m: 0, v: V.tree },
-    { name: 'sponge cake',  h: [2.60, 1.20, 1.05], d: 320,  t: 0,    c: [1.00, 0.76, 0.52], s: 0, m: 0, v: V.sponge },
+    { name: 'sponge cake',  h: [2.60, 1.20, 1.05], d: 320,  t: 0,    c: [1.00, 0.76, 0.52], s: 0, m: 0, v: V.sponge,
+      fill: { name: 'jam sponge', c: [0.90, 0.16, 0.32], odds8: 5 } },
     { name: 'candy glass',  h: [2.40, 1.40, 0.22], d: 1550, t: 2100, c: [0.40, 0.93, 0.95], s: 0, m: 0, v: V.glass },
     { name: 'wafer bar',    h: [5.50, 1.60, 1.25], d: 280,  t: 340,  c: [0.74, 0.46, 0.24], s: 0, m: 6, v: V.bar },
-    { name: 'biscuit hut',  h: [1.80, 1.80, 1.80], d: 450,  t: 520,  c: [0.95, 0.78, 0.38], s: 0, m: 8, v: V.hut },
+    { name: 'biscuit hut',  h: [1.80, 1.80, 1.80], d: 450,  t: 520,  c: [0.95, 0.78, 0.38], s: 0, m: 8, v: V.hut,
+      fill: { name: 'teacup', c: [0.62, 0.32, 0.12], odds8: 4 } },
     { name: 'gingerbread house', h: [4.50, 3.20, 4.00], d: 350, t: 560, c: [0.84, 0.50, 0.22], s: 0, m: 8, v: V.house },
-    { name: 'chocolate block',   h: [7.00, 9.00, 7.00], d: 1300, t: 1200, c: [0.54, 0.31, 0.20], s: 0, m: 2, v: V.block },
+    { name: 'chocolate block',   h: [7.00, 9.00, 7.00], d: 1300, t: 1200, c: [0.54, 0.31, 0.20], s: 0, m: 2, v: V.block,
+      fill: { name: 'vat of caramel', c: [0.86, 0.50, 0.12], odds8: 4 } },
     { name: 'candy cane tower',  h: [9.00, 20.0, 9.00], d: 900, t: 2400, c: [1.00, 0.32, 0.38], s: 0, m: 7, v: V.cane }
   ];
 
@@ -713,6 +877,27 @@
     return (i < W.TIERS.length ? '' : 'giant ') + W.tierDef(i).name;
   };
 
+  /* ---------- the ones with liquid in them ----------
+
+     Half of some rungs are the same sweet with something wet inside: a
+     caramel bar, a comb still full of honey, a mug of cocoa, a teacup. It
+     is the same body, the same size, the same weight and the same rung -
+     only its name and what happens when it goes.
+
+     Which half is decided by the body's own skin roll, which it keeps for
+     life, so a sweet does not become a teacup while you look at it. */
+  W.fillOf = function (tier, skin) {
+    var d = W.tierDef(tier);
+    if (!d.fill) return null;
+    return ((skin || 0) % 8) < d.fill.odds8 ? d.fill : null;
+  };
+  /* what to call one on screen */
+  W.bodyName = function (tier, skin) {
+    var f = W.fillOf(tier, skin);
+    if (!f) return W.tierName(tier);
+    return (tier < W.TIERS.length ? '' : 'giant ') + f.name;
+  };
+
   W.tierSize = function (i) {
     var h = W.tierDef(i).h;
     return 2 * Math.max(h[0], h[1], h[2]) * W.tierScale(i);
@@ -723,6 +908,24 @@
     return 8 * t.h[0] * t.h[1] * t.h[2] * FILL[t.s || 0] * t.d * k * k * k;
   };
   W.tierTough = function (i) { return W.tierDef(i).t || 0; };
+
+  /* WHAT IT SOUNDS LIKE WHEN IT BREAKS, in five kinds:
+     0 soft, 1 chewy, 2 crisp, 3 snap, 4 glassy. See S.crunch.
+
+     Derived, not tabled. The two numbers every sweet already carries say
+     it: `d` is what the stuff is - 40 for candy floss, 1600 for a
+     jawbreaker - and `t` is whether it breaks at all. Boiled sugar is
+     glass and is heavy; a marshmallow is air and does not break; a wafer
+     is light and does. Nothing had to be written down twice, and a sweet
+     added later gets a voice without anyone remembering to give it one. */
+  W.tierVoice = function (i) {
+    var dd = W.tierDef(i);
+    var d = dd.d || 400, t = dd.t || 0;
+    if (t <= 0) return d < 500 ? 0 : 1;
+    if (d >= 1400) return 4;
+    if (d >= 1000) return 3;
+    return 2;
+  };
 
   /* The ball masses that matter: the weight at which each rung of the
      ladder first becomes light enough to swallow. Absorbing is gated on
@@ -769,6 +972,9 @@
        frame, so there was nowhere for a launch to go. */
     this.h = 0;
     this.vy = 0;
+    /* wetness: color tint from water, fades over time */
+    this.wetTint = [0, 0, 0];     // RGB color blend from water
+    this.wetAmount = 0;            // 0 to 1, how much tint to apply
   }
 
   W.Ball = Ball;
@@ -810,6 +1016,10 @@
     this.blockZ = 0;
     this.blockAt = -99;
     this.powers = [];         /* lying on the ground, waiting to be found */
+    this.gels = [];           /* ...and the blobs, which never refuse you */
+    this.gelTry = 0;
+    this.gelAte = 0;
+    this.gelSeeded = false;
     this.pw = [0, 0, 0];      /* seconds left on each, by PW_* */
     this.pwTry = 0;
     this.swellVol = 0;
@@ -822,6 +1032,11 @@
     this.onRamp = -1;
     this.inTube = -1;
     this.zoneTop = 1;       // what the ground under you is doing to your top speed
+    this.lakes = [];        // the stretches that are nothing but liquid
+    this.lakeIn = -1;       // which one you are in, or -1
+    this.lakeSplat = 0;
+    this.lakeWet = 0;       // 0 on dry ground, 1 sunk in
+    this.waded = 0;         // seconds spent in one, for the stats
     this.lead = -2;         // last frame's aim against your line, for the charge
     this.pushing = 0;       // is the red button down and paying?
     this.pushBank = 0;      // volume burned since the last sweet dropped
@@ -897,6 +1112,219 @@
   /* Lay one somewhere you can actually see it, on ground clear enough that
      it is not buried: in front of you rather than under your nose, and
      inside the draw radius, since a prize you never see is not a prize. */
+  /* ---------- GELITON ----------
+
+     A blob of something between a jelly and a syrup, and the only thing in
+     the shop that never refuses you.
+
+     It is NOT a power-up and it is kept out of that list on purpose: a
+     power-up is a timer, it does a thing and then it stops doing it.
+     Geliton is food. You roll over it, you are bigger, and that is the
+     whole of it - which makes it the one object that can teach the game's
+     only rule to somebody who has been playing for four seconds.
+
+     Two things set it apart from the sweets:
+
+       it has no gate. canAbsorb asks whether a sweet is small enough and
+       light enough; geliton is asked nothing, so at 7mm or at four
+       kilometres you can always take it. That is why it is sized against
+       the BALL and not against the ladder - a fixed blob would be a meal
+       at the start and a dust mote by the first giant;
+
+       and it does not go through growthNow. The early rungs deliberately
+       feed you less so the first stage lasts, and geliton is the exception
+       that keeps the opening from feeling slow: a fast legible climb for
+       the first half minute, then the plateau the stage was built for. */
+  /* SMALLER NOW THAT THERE ARE TEN TIMES AS MANY. The blob was a third
+     of the ball across and worth three and a half of its own volumes,
+     which was right when one turned up every eleven seconds. At the rate
+     asked for, 57 of them went down in the first sixteen seconds and the
+     ball was on rung 9 before the opening was over - the first stage
+     skipped by the food meant to decorate it. Smaller blobs worth a
+     little less each keep the shop full of the stuff and the climb close
+     to where it was. */
+  var GEL_SIZE = 0.20;      /* a blob, as a share of the ball */
+  var GEL_FEED = 2.2;       /* and how many of its own volumes it is worth */
+  var GEL_GRAB = 0.42;      /* the same forgiving reach a power-up gets */
+  var GEL_SEED = 18;        /* put down before the first frame */
+  var GEL_MAX = 50;         /* ...and how many may lie about after that */
+  var GEL_TRY = 0.22;       /* seconds between considering another */
+  var GEL_ODDS = 0.55;
+  var GEL_KEEP = 1.25;      /* it waits this far out before being culled */
+  var GEL_STUCK = 12;       /* splats that keep their place on the ball */
+  var GEL_HARD = 84;        /* ...and the most that may ever be down at once */
+  var GELITON = [0.20, 0.80, 0.52];   /* the green stuff. Spills bring their own */
+  /* A SPILL IS NOT GELITON. It is absorbable at any size, like geliton,
+     because the whole point of tipping a teacup over is that you can then
+     drink it - but it is worth half of what geliton is, or a vat of
+     caramel at the top of the ladder would be a meal that ends the run. */
+  var FILL_FEED = 1.6;
+  var FILL_DROPS = 6;       /* blobs a tipped one leaves on the floor */
+  var FILL_COAT = 5;        /* splats a smashed one throws over you */
+
+  World.prototype.placeGel = function (near) {
+    var ball = this.ball, rng = this.rng;
+    if (this.gels.length >= GEL_MAX && !near) return false;
+    var gr = ball.r * GEL_SIZE;
+    /* the seeded ones sit close enough to be the first thing you meet */
+    var inner = near ? ball.r * 2.2 : ball.r * 6;
+    var outer = near ? ball.r * 14 : this.viewR() * DRAW_PAD * 0.82;
+    if (outer < inner * 1.3) return false;
+    for (var tries = 0; tries < 24; tries++) {
+      var a = rng.range(0, M.TAU);
+      var d = inner + (outer - inner) * Math.sqrt(rng.range(0, 1));
+      var x = ball.p[0] + Math.cos(a) * d;
+      var z = ball.p[2] + Math.sin(a) * d;
+      var bad = false, j;
+      for (j = 0; j < this.zones.length; j++) {
+        var q = this.zones[j];
+        var qx = q.x - x, qz = q.z - z;
+        if (qx * qx + qz * qz < (q.reach + gr) * (q.reach + gr)) { bad = true; break; }
+      }
+      if (bad) continue;
+      if (this.lakes.length && this.inLake(x, z, gr) >= 0) continue;
+      var _n = this.near(x, z, gr + this.gpad, ++this.gstamp);
+      for (j = 0; j < _n.length; j++) {
+        var o = _n[j];
+        if (o.gone || o.dead || this.canAbsorb(o)) continue;
+        var ox = o.x0 - x, oz = o.z0 - z;
+        if (ox * ox + oz * oz < (o.rad + gr) * (o.rad + gr)) { bad = true; break; }
+      }
+      if (bad) continue;
+      this.gels.push({ x: x, z: z, r: gr, born: this.time,
+                       wob: rng.range(0, M.TAU),
+                       col: GELITON, feed: GEL_FEED });
+      return true;
+    }
+    return false;
+  };
+
+  World.prototype.takeGel = function (g) {
+    var ball = this.ball;
+    /* its own volume, several times over - that is the "highly nutritious"
+       part, and it is the one feed in the game the ladder does not damp */
+    var vol = (4 / 3) * Math.PI * g.r * g.r * g.r * (g.feed || GEL_FEED);
+    var dens = ball.mass / Math.max(ball.vol, 1e-9);
+    ball.vol += vol;
+    ball.mass += vol * dens;
+    ball.r = Math.pow(ball.vol * 3 / (4 * Math.PI), 1 / 3);
+    /* It lands on the ball as a POUR and not as a lump: one flat splat
+       lying along the surface, which render.js draws with the spill mesh
+       and the poured-sugar shader rather than as another sweet stuck on. */
+    var rng = this.rng;
+    var ux = rng.range(-1, 1), uy = rng.range(-0.35, 1), uz = rng.range(-1, 1);
+    var ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+    var w = g.r * rng.range(1.15, 1.60);
+    ball.stuck.push({
+      dx: ux / ul, dy: uy / ul, dz: uz / ul,
+      hx: w, hy: w * 0.14, hz: w,
+      qx: 0, qy: 0, qz: 0, qw: 1,
+      tier: 0, skin: rng.int(64), pop: 0, order: ball.order++,
+      gel: true, col: g.col || GELITON
+    });
+    this.gelAte++;
+    this.onEvent('gel', { r: ball.r, col: g.col || GELITON,
+                          spill: !!g.spill, name: g.name || '' });
+    /* geliton soaks into the ball too — covers it with its color */
+    var gc = g.col || GELITON;
+    var gSoak = 0.35;   /* one blob = 35% of remaining dryness soaked */
+    ball.wetTint[0] += (gc[0] - ball.wetTint[0]) * gSoak;
+    ball.wetTint[1] += (gc[1] - ball.wetTint[1]) * gSoak;
+    ball.wetTint[2] += (gc[2] - ball.wetTint[2]) * gSoak;
+    ball.wetAmount  += (1 - ball.wetAmount) * gSoak * 0.5;
+    this.bury();
+  };
+
+  World.prototype.gelStep = function (dt) {
+    var ball = this.ball, i;
+    for (i = this.gels.length - 1; i >= 0; i--) {
+      var g = this.gels[i];
+      var dx = g.x - ball.p[0], dz = g.z - ball.p[2];
+      var rr = ball.r + g.r + ball.r * GEL_GRAB;
+      if (dx * dx + dz * dz < rr * rr && ball.h < ball.r * 1.6) {
+        this.gels.splice(i, 1);
+        this.takeGel(g);
+        continue;
+      }
+      /* a blob keeps the size it was poured at; if you have outgrown it
+         badly it is not worth drawing any more */
+      if (g.r < ball.r * GEL_SIZE * 0.35) { this.gels.splice(i, 1); continue; }
+      var cull = this.viewR() * DRAW_PAD * GEL_KEEP;
+      if (dx * dx + dz * dz > cull * cull) this.gels.splice(i, 1);
+    }
+    if (this.time - this.gelTry < GEL_TRY) return;
+    this.gelTry = this.time;
+    if (this.rng.range(0, 1) < GEL_ODDS) this.placeGel(false);
+  };
+
+  /* A blob put down where it is wanted, overlaps and all: liquid runs
+     under whatever is standing there. */
+  World.prototype.dropGel = function (x, z, r, col, feed, name) {
+    var g = { x: x, z: z, r: r, born: this.time,
+              wob: this.rng.range(0, M.TAU),
+              col: col, feed: feed, spill: true, name: name || '' };
+    this.gels.push(g);
+    while (this.gels.length > GEL_HARD) this.gels.shift();
+    return g;
+  };
+
+  /* What comes out of one. Tipped over, it runs onto the floor and waits
+     for you; smashed, it does that AND goes over you, because something
+     full of liquid coming apart under a ball is not a tidy event. */
+  World.prototype.spillFrom = function (o, smashed) {
+    var f = W.fillOf(o.tier, o.skin);
+    if (!f || o.spilt) return;
+    o.spilt = true;
+    var ball = this.ball, rng = this.rng;
+    var span = Math.max(o.h[0], o.h[2]);
+    /* capped against the ball, so a vat does not put down a lake worth
+       half the ladder */
+    var size = Math.min(span * 0.55, ball.r * 0.9);
+    var n = FILL_DROPS + (smashed ? 2 : 0);
+    for (var i = 0; i < n; i++) {
+      var a = rng.range(0, M.TAU);
+      var d = span * rng.range(0.15, 1.45);
+      this.dropGel(o.p[0] + Math.cos(a) * d, o.p[2] + Math.sin(a) * d,
+                   size * rng.range(0.55, 1.05), f.c, FILL_FEED, f.name);
+    }
+    if (smashed) this.coat(f.c, FILL_COAT, Math.min(ball.r * 0.30, size));
+    /* liquid thrown over you also stains the ball color */
+    if (smashed) {
+      var fc = f.c, bk = this.ball;
+      var fSoak = 0.5;
+      bk.wetTint[0] += (fc[0] - bk.wetTint[0]) * fSoak;
+      bk.wetTint[1] += (fc[1] - bk.wetTint[1]) * fSoak;
+      bk.wetTint[2] += (fc[2] - bk.wetTint[2]) * fSoak;
+      bk.wetAmount  += (1 - bk.wetAmount) * fSoak * 0.6;
+    }
+    this.onEvent('spill', { name: f.name, col: f.c, smashed: !!smashed });
+  };
+
+  /* Liquid thrown over the ball. No feed in it: what you are eating is
+     the sweet it came out of. */
+  World.prototype.coat = function (col, n, size) {
+    var ball = this.ball, rng = this.rng;
+    for (var i = 0; i < n; i++) {
+      var ux = rng.range(-1, 1), uy = rng.range(-0.3, 1), uz = rng.range(-1, 1);
+      var ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+      var w = size * rng.range(0.85, 1.5);
+      ball.stuck.push({
+        dx: ux / ul, dy: uy / ul, dz: uz / ul,
+        hx: w, hy: w * 0.14, hz: w,
+        qx: 0, qy: 0, qz: 0, qw: 1,
+        tier: 0, skin: rng.int(64), pop: 0, order: ball.order++,
+        gel: true, col: col
+      });
+    }
+    this.bury();
+  };
+
+  /* A handful right where you start, so the first thing anybody does in
+     this game is roll over something and get bigger for it. */
+  World.prototype.seedGel = function () {
+    for (var i = 0; i < GEL_SEED; i++) this.placeGel(true);
+  };
+
   World.prototype.placePower = function () {
     var ball = this.ball, rng = this.rng;
     if (this.powers.length >= POWER_MAX) return false;
@@ -952,7 +1380,8 @@
       ball.mass += this.swellMass;
       ball.r = Math.pow(ball.vol * 3 / (4 * Math.PI), 1 / 3);
     }
-    this.onEvent('power', { kind: k, name: POWERS[k].name, note: POWERS[k].note });
+    this.onEvent('power', { kind: k, name: POWERS[k].name, note: POWERS[k].note,
+                            does: POWERS[k].does, secs: POWERS[k].secs });
   };
 
   /* TAKING VOLUME OFF THE BALL, and off the swell with it.
@@ -1080,7 +1509,8 @@
          allowed to put one in front of you */
       var psz = 2 * Math.max(probe.h[0], probe.h[1], probe.h[2]);
       if (psz > 2 * ball.r * BREAK_AT[BREAK_AT.length - 1]) _cc.ratio = 0;
-      else P.crunch(_cc, probe, this.baseTop(), ball.mass, this.pieceTarget(), t.t);
+      else P.crunch(_cc, probe, this.baseTop(), ball.mass, this.pieceTarget(),
+                    this.toughNow(i));
       if (_cc.ratio >= 1 && i > tip) tip = i;
     }
     if (eat < lo) eat = lo;
@@ -1116,16 +1546,45 @@
     return i;
   };
 
+  /* THE FIRST THIRTY SECONDS ARE A NURSERY.
+
+     Four in ten of what you meet is food, which is right for a player who
+     knows that the other six are a wall they will grow into. It is wrong
+     for the first minute of the first game: at 7mm nearly everything is
+     too big, so the opening reads as a yard full of furniture with crumbs
+     between it - which is what came back from testing, in the same breath
+     as a complaint that there were not enough obstacles LATER. Those are
+     not two opinions. They are one bad curve, described from both ends.
+
+     So food opens at nearly eight in ten and settles to four over thirty
+     seconds. The landmark share does not move - seeing a thing you cannot
+     touch yet is the only reason to want to be bigger, and that is as true
+     in the first minute as in the tenth. What gives way is the middle
+     band: the things that are furniture to a beginner. */
+  var NURSERY = 30;          /* seconds of it */
+  var FOOD_EARLY = 0.78;     /* ...and the share that is food at the start */
+  var FOOD_SHARE = 0.40;     /* settling to this */
+  var BIG_PART = 0.18;       /* the landmarks, which never move */
+
+  World.prototype.foodShare = function () {
+    var p = this.time / NURSERY;
+    if (p > 1) p = 1;
+    return FOOD_EARLY + (FOOD_SHARE - FOOD_EARLY) * p;
+  };
+
   World.prototype.pickTier = function (band) {
     var rng = this.rng, u = rng.next(), top = W.RUNGS - 1;
-    if (u < 0.40 || band.eat <= band.lo) {
+    var food = this.foodShare();
+    var mid = 1 - BIG_PART;
+    if (mid < food) mid = food;
+    if (u < food || band.eat <= band.lo) {
       return band.lo + rng.int(band.eat - band.lo + 1);
     }
     /* Clamped, because once you can swallow the top rung there is no rung
        above it to reach for and this ran off the end of the ladder: a
        straight crash in `place`, about five minutes in, for anybody who got
        that big. Three minutes of audit never grew far enough to find it. */
-    if (u < 0.82 && band.eat < top) {
+    if (u < mid && band.eat < top) {
       return Math.min(top, band.eat + 1 + rng.int(Math.max(1, band.tip - band.eat)));
     }
     return Math.min(top, band.tip + 1 + rng.int(3));
@@ -1249,10 +1708,18 @@
     var b = this.pool.length ? this.pool.pop() : new P.Body();
     b.dead = false;
     b.gone = false;
+    /* Both of these are set on crumbs and neither was ever cleared, so a
+       recycled crumb came back as a sweet that still fell at double weight
+       and that the generator still skipped as "a piece somebody is dealing
+       with" - see the `o.piece` guards in replenish and in the zone sweep. */
+    b.piece = false;
+    b.gmul = 1;
+    b.spilt = false;
     return b;
   };
 
-  World.prototype.place = function (tier, anywhere, reach, band, minD) {
+  World.prototype.place = function (tier, anywhere, reach, band, minD,
+                                    aMid, aSpan) {
     var ball = this.ball, rng = this.rng;
     var view = this.viewR();
 
@@ -1284,13 +1751,20 @@
     var far = reach > inner * 1.3 ? reach : inner * 1.3;
     if (inner >= far) return false;
 
-    var a = rng.range(0, M.TAU);
+    /* An arc, when the caller knows which way the ground is about to be
+       needed. Thrown all the way round, half of every attempt lands
+       behind you, on ground you have already crossed. */
+    var a = aSpan ? aMid + rng.range(-aSpan, aSpan) : rng.range(0, M.TAU);
     var d = rng.range(inner, far);
     var x = ball.p[0] + Math.cos(a) * d;
     var z = ball.p[2] + Math.sin(a) * d;
     /* and it may not land on a slide or in the wall of a tube - though
        the floor of a tube's bore is floor like any other, and gets sweets */
     if (this.inSolidZone(x, z, rad, band ? tier <= band.eat : false)) return false;
+    /* AND NOT IN A LAKE. Asked before the grid query, because it is one
+       subtraction against at most a handful of lakes and the query is the
+       expensive part of an attempt. */
+    if (this.lakes.length && this.inLake(x, z, rad) >= 0) return false;
 
     /* No ring of things you cannot move may ever close around you - but the
        rule only has to hold between things that really are IMMOVABLE. A
@@ -1315,7 +1789,6 @@
        about 0.42 of a view radius back toward the ball, and the draw radius
        is 2.30 - so the overlap from 1.93 to 2.30 was all visible ground.
        Outside that circle nobody can tell, so eviction stays out there. */
-    var seen = view * DRAW_PAD;
     _marked.length = 0;
 
     /* Sweets GIVE WAY to anything bigger, and that is the whole reason the
@@ -1374,8 +1847,9 @@
          is in the middle of something. */
       if (!small || o.live || o.fallen || o.piece || !o.asleep ||
           evicting >= EVICT_MAX) { this.unmark(); return false; }
-      var sx = o.p[0] - ball.p[0], sz = o.p[2] - ball.p[2];
-      if (sx * sx + sz * sz < seen * seen) { this.unmark(); return false; }
+      var oh = o.h[0] > o.h[1] ? (o.h[0] > o.h[2] ? o.h[0] : o.h[2])
+                               : (o.h[1] > o.h[2] ? o.h[1] : o.h[2]);
+      if (this.onScreen(o.p[0], o.p[2], oh)) { this.unmark(); return false; }
       o.gone = true;
       _marked.push(o);
       evicting++;
@@ -1406,6 +1880,26 @@
     this.bodies.push(b);
     if (this.gcells) this.gput(b);
     return true;
+  };
+
+  /* WOULD THE RENDERER DRAW IT WHERE IT STANDS?
+
+     Eviction - a new body pushing a smaller one off the ground to make
+     room - is invisible out in the distance and intolerable on screen,
+     and the only honest way to tell the two apart is to ask the same
+     question render.js asks. It draws everything inside the full-density
+     disc, and past that anything still subtending FAR_ANG, out to the far
+     edge. Guarding on the disc alone left the whole far field evictable,
+     which is "a donut changed into a much larger item". */
+  World.prototype.onScreen = function (x, z, big) {
+    var ball = this.ball, view = this.viewR();
+    var dx = x - ball.p[0], dz = z - ball.p[2];
+    var d2 = dx * dx + dz * dz;
+    var seen = view * DRAW_PAD;
+    if (d2 < seen * seen) return true;
+    var to = 2 * big / FAR_ANG, fR = view * FAR_PAD;
+    if (to > fR) to = fR;
+    return d2 < to * to;
   };
 
   World.prototype.replenish = function (initial) {
@@ -1441,7 +1935,15 @@
          then does not have to place, which is the horizon coming to you
          and the whole point of it. */
       var keepR = cull + o.rad * 2.5;
-      var seeTo = 2 * o.rad / FAR_ANG;
+      /* THE SAME SIZE THE RENDERER ASKS ABOUT: its largest half extent,
+         not its footprint radius. A candy cane tower is 9 x 20 x 9, so
+         its footprint radius is 12.7 while the renderer draws it for as
+         long as 20 subtends FAR_ANG. The lease said 25.5/FAR_ANG against
+         the renderer's 40/FAR_ANG, so every tall thing in the shop was
+         deleted while still on screen: "items all disappear". */
+      var ob = o.h[0] > o.h[1] ? (o.h[0] > o.h[2] ? o.h[0] : o.h[2])
+                               : (o.h[1] > o.h[2] ? o.h[1] : o.h[2]);
+      var seeTo = 2 * ob / FAR_ANG;
       if (seeTo > keepR) keepR = seeTo < farR ? seeTo : farR;
       if (dx * dx + dz * dz > keepR * keepR) {
         this.culled++;
@@ -1453,9 +1955,14 @@
     this.bodies.length = keep;
 
     this.rebuildGrid();
+    this.lakeFill(reach, cull, initial);
     this.zoneFill(reach, cull, initial);
 
-    var want = Math.round(DENSITY * Math.PI * reach * reach / (ball.r * ball.r));
+    /* ...of the ground there is. See lakeCover. */
+    var wet = this.lakes.length ? this.lakeCover(reach) : 0;
+    var dry = Math.PI * reach * reach - wet;
+    if (dry < 0) dry = 0;
+    var want = Math.round(DENSITY * dry / (ball.r * ball.r));
     this.want = want;
     var band = this.bands();
 
@@ -1504,14 +2011,25 @@
 
        So the far pass owns the ground past the cull, counts only that,
        and places only into it. */
-    var nObst = 0, nBig = 0, nNear = 0, nFar = 0, i;
+    var nObst = 0, nBig = 0, nNear = 0, nFar = 0, nRing = 0, i;
     var r2 = reach * reach, c2 = cull * cull;
+    /* which way the ground is about to come from */
+    var inner = view * SPAWN_IN, i2 = inner * inner;
+    var vx = ball.v[0], vz = ball.v[2];
+    var sp = Math.sqrt(vx * vx + vz * vz);
+    var moving = sp > ball.r * RING_MOVING;
+    var aMid = moving ? Math.atan2(vz, vx) : 0;
+    var aSpan = moving ? RING_ARC : 0;
+    var arcCos = Math.cos(RING_ARC);
     for (i = 0; i < this.bodies.length; i++) {
       o = this.bodies[i];
       var ox = o.p[0] - ball.p[0], oz = o.p[2] - ball.p[2];
       var od2 = ox * ox + oz * oz;
       if (od2 > c2) nFar++;
       if (od2 > r2) continue;
+      /* the ring the fill can actually reach, in the arc it will aim at */
+      if (od2 >= i2 && (!moving ||
+          (ox * vx + oz * vz) > arcCos * Math.sqrt(od2) * sp)) nRing++;
       nNear++;
       var tr = o.tier;
       if (tr <= band.eat) continue;
@@ -1576,6 +2094,23 @@
        failures costs nothing and stops the loop burning its whole budget
        every frame for the rest of the game. (This is also why there is no
        loading screen: more time does not buy a fuller map.) */
+    /* The ring ahead FIRST, because it is the only ground that will be
+       on screen in a second's time. Its own budget, so it cannot be eaten
+       by a near field that is already full. */
+    /* the same share taken off the ring, which is a band of the same
+       disc and wants no second piece of geometry to say so */
+    var dryF = Math.PI * reach * reach > 0
+      ? dry / (Math.PI * reach * reach) : 1;
+    var ringWant = Math.round(DENSITY * Math.PI * (r2 - i2) / (ball.r * ball.r) *
+                              (moving ? RING_ARC / Math.PI : 1) * dryF);
+    var rtries = initial ? 0 : RING_TRIES, rmiss = 0;
+    while (nRing < ringWant && rtries-- > 0 && rmiss < FILL_GIVE_UP) {
+      if (this.place(band.lo + this.rng.int(band.eat - band.lo + 1),
+                     false, reach, band, 0, aMid, aSpan)) {
+        this.spawned++; nRing++; nNear++; rmiss = 0;
+      } else rmiss++;
+    }
+
     var miss = 0, hit = 0;
     while (nNear < want && guard++ < budget && miss < FILL_GIVE_UP) {
       if (this.place(band.lo + this.rng.int(band.eat - band.lo + 1),
@@ -1611,8 +2146,12 @@
        Its own density over its own annulus, and its own miss counter: the
        ground out there can be as full as the ground in here, and when it
        is, giving up costs nothing. */
-    var farWant = Math.round(DENSITY * FAR_DENS * Math.PI *
-                             (farR * farR - cull * cull) / (ball.r * ball.r));
+    /* ...of the ground there is, out here too: see lakeCover */
+    var fwet = this.lakes.length
+      ? this.lakeCover(farR) - this.lakeCover(cull) : 0;
+    var fdry = Math.PI * (farR * farR - cull * cull) - fwet;
+    if (fdry < 0) fdry = 0;
+    var farWant = Math.round(DENSITY * FAR_DENS * fdry / (ball.r * ball.r));
     var ftries = initial ? FAR_TRIES * 40 : FAR_TRIES;
     var fmiss = 0;
     var ftop = band.tip < band.cap ? band.tip : band.cap;
@@ -1770,6 +2309,268 @@
     return true;
   };
 
+  /* Is this spot in a lake? Used by every generator there is: a lake with
+     a sweet standing in it is not a lake. `pad` lets a caller ask about a
+     body of some size rather than a point. */
+  World.prototype.inLake = function (x, z, pad) {
+    for (var i = 0; i < this.lakes.length; i++) {
+      var L = this.lakes[i];
+      var dx = L.x - x, dz = L.z - z;
+      var rr = L.r + (pad || 0);
+      if (dx * dx + dz * dz < rr * rr) return i;
+    }
+    return -1;
+  };
+
+  World.prototype.placeLake = function (reach, cull, initial) {
+    var ball = this.ball, rng = this.rng, i;
+    var r = ball.r * rng.range(LAKE_LO, LAKE_HI);
+    /* Measured from its EDGE, not its middle, because a lake is as wide
+       as the view: its near shore comes up at the draw horizon, the same
+       place a sweet first appears, so you never see one arrive under you.
+       `cull` is the far side of that, and a lake placed past it would be
+       thrown away on the frame it was made. */
+    /* PAST THE EDGE OF THE WORLD, and that is the whole of why clearing
+       the ground inside a lake is safe.
+
+       The cull keeps no body further out than FAR_PAD view radii - that is
+       the lease, and `seeTo` is capped at it - so beyond that line there is
+       nothing: nothing to clear, nothing to see go. A lake put down there
+       is empty the moment it exists and STAYS empty, because `place`
+       refuses it as the far pass catches up with it.
+
+       Placed in the spawn ring instead, as it was, a lake cleared 42
+       sweets each and the biggest of them was five degrees across - at
+       the horizon, but a thing you could have been looking at. The one
+       complaint this must not cause is things vanishing. */
+    var view = this.viewR();
+    var inner = (initial ? ball.r * 5 : view * FAR_PAD) + r;
+    var far = inner + view * LAKE_BAND;
+    if (far <= inner) return false;
+
+    /* AHEAD OF YOU, like the spawn ring, and for the same reason: placed
+       at any angle at all, half of them go down behind you and are culled
+       without ever being seen. Fifty-four lakes in three minutes, of which
+       you met a handful. */
+    var vx = ball.v[0], vz = ball.v[2];
+    var sp = Math.sqrt(vx * vx + vz * vz);
+    var moving = sp > ball.r * RING_MOVING && !initial;
+    var aMid = moving ? Math.atan2(vz, vx) : 0;
+
+    /* THE GROUND IT LANDS ON.
+
+       Refusing to PLACE a sweet in a lake is only half of it: a lake put
+       down over ground that is already covered inherits every sweet
+       standing there, and 48 of them per frame did. So the shop inside it
+       is cleared.
+
+       Which is the one thing this feature must not be seen to do - "items
+       all disappear" - so anything inside it that is close enough or big
+       enough to be NOTICED refuses the whole lake, and the next frame
+       tries somewhere else. Everything smaller is a crumb at the far edge
+       of the draw distance, and the lake is drawn where it was. */
+    var x = 0, z = 0, got = false, o, i2;
+    for (var tries = 0; tries < 5 && !got; tries++) {
+      var a = moving ? aMid + rng.range(-LAKE_ARC, LAKE_ARC)
+                     : rng.range(0, M.TAU);
+      var d = rng.range(inner, far);
+      x = ball.p[0] + Math.cos(a) * d;
+      z = ball.p[2] + Math.sin(a) * d;
+      /* lakes do not touch: two that overlap read as one odd-shaped one,
+         and the shore is the thing worth seeing. Nor does one go over a
+         slide or a straw, whose feet it would hide. */
+      var bad = false;
+      for (i = 0; i < this.lakes.length; i++) {
+        var L = this.lakes[i];
+        var lx = L.x - x, lz = L.z - z;
+        var sep = L.r + r + ball.r * 8;
+        if (lx * lx + lz * lz < sep * sep) { bad = true; break; }
+      }
+      if (bad) continue;
+      for (i = 0; i < this.zones.length; i++) {
+        var q = this.zones[i];
+        var qx = q.x - x, qz = q.z - z;
+        var need = q.reach + r;
+        if (qx * qx + qz * qz < need * need) { bad = true; break; }
+      }
+      if (bad) continue;
+      /* one sweep of the body list per candidate, on a frame where there
+         is no lake at all, which is the only frame this runs on */
+      var seenD = this.viewR() * DRAW_PAD;
+      for (i = 0; i < this.bodies.length; i++) {
+        o = this.bodies[i];
+        if (o.gone || o.dead) continue;
+        var ox = o.p[0] - x, oz = o.p[2] - z;
+        if (ox * ox + oz * oz > r * r) continue;
+        var bx = o.p[0] - ball.p[0], bz = o.p[2] - ball.p[2];
+        var bd2 = bx * bx + bz * bz;
+        if (bd2 < seenD * seenD) { bad = true; break; }
+        var ob = o.h[0] > o.h[1] ? (o.h[0] > o.h[2] ? o.h[0] : o.h[2])
+                                 : (o.h[1] > o.h[2] ? o.h[1] : o.h[2]);
+        if (2 * ob > LAKE_NOTICE * Math.sqrt(bd2)) { bad = true; break; }
+      }
+      if (!bad) got = true;
+    }
+    if (!got) return false;
+
+    var keep2 = 0;
+    for (i = 0; i < this.bodies.length; i++) {
+      o = this.bodies[i];
+      var dx2 = o.p[0] - x, dz2 = o.p[2] - z;
+      if (dx2 * dx2 + dz2 * dz2 < r * r) {
+        o.gone = true;
+        this.culled++;
+        if (this.pool.length < 256) this.pool.push(o);
+        continue;
+      }
+      this.bodies[keep2++] = o;
+    }
+    if (keep2 !== this.bodies.length) {
+      this.bodies.length = keep2;
+      this.rebuildGrid();
+    }
+    var gk = 0;
+    for (i2 = 0; i2 < this.gels.length; i2++) {
+      var g2 = this.gels[i2];
+      var gx = g2.x - x, gz = g2.z - z;
+      if (gx * gx + gz * gz < r * r) continue;
+      this.gels[gk++] = g2;
+    }
+    this.gels.length = gk;
+
+    var kind = LAKES[rng.int(LAKES.length)];
+    this.lakes.push({
+      x: x, z: z, r: r, born: this.time, seed: rng.next(),
+      skin: rng.int(64), col: kind.c, name: kind.name,
+      left: ball.vol * LAKE_POOL
+    });
+    return true;
+  };
+
+  /* Lakes are laid down BEFORE anything else in a fill, because `place`
+     refuses to put a sweet in one: the order is the whole of what makes a
+     lake empty. */
+  World.prototype.lakeFill = function (reach, cull, initial) {
+    var ball = this.ball, i, keep = 0;
+    for (i = 0; i < this.lakes.length; i++) {
+      var L = this.lakes[i];
+      var dx = L.x - ball.p[0], dz = L.z - ball.p[2];
+      /* and it is kept until it is well behind you, not until it leaves
+         the cull disc: put down past the far edge, a lake leased to the
+         cull radius would be thrown away on the frame it was made */
+      var keepR = this.viewR() * (FAR_PAD + LAKE_LEASE) + L.r;
+      if (dx * dx + dz * dz > keepR * keepR) continue;
+      this.lakes[keep++] = L;
+    }
+    if (keep !== this.lakes.length) {
+      this.lakes.length = keep;
+      this.lakeIn = -1;
+    }
+    var tries = initial ? 20 : 1;
+    while (this.lakes.length < LAKE_WANT && tries-- > 0) {
+      if (!this.placeLake(reach, cull, initial)) break;
+    }
+  };
+
+  /* How fast the water color soaks into the ball (per second, 0->1). */
+  var LAKE_SOAK     = 2.4;   /* wading: covers ball quickly */
+  var LAKE_DRIP_IN  = 0.9;   /* entering: a fast initial surge */
+  /* How fast the tint fades once you leave the water (per second). */
+  var LAKE_FADE     = 0.055; /* slow drip-dry -- water sticks for a while */
+  /* And the wading. */
+  World.prototype.lakeStep = function (dt) {
+    var ball = this.ball;
+    var was = this.lakeIn, now = -1;
+    /* on the ground, and far enough in to be wet: airborne over a lake,
+       or clipping its shore, is not wading */
+    if (ball.h < ball.r * 0.35) {
+      now = this.inLake(ball.p[0], ball.p[2], -ball.r * LAKE_EDGE);
+    }
+    this.lakeIn = now;
+    var ease = dt * LAKE_WET;
+    if (ease > 1) ease = 1;
+    this.lakeWet += ((now >= 0 ? 1 : 0) - this.lakeWet) * ease;
+    if (now < 0) {
+      if (was >= 0) this.onEvent('splash', { out: true });
+      /* water slowly drips off: deplete tint and splats */
+      if (ball.wetAmount > 0) {
+        ball.wetAmount = Math.max(0, ball.wetAmount - LAKE_FADE * dt);
+      }
+      return;
+    }
+    var L = this.lakes[now];
+    this.zoneTop *= LAKE_TOP;
+    var f = Math.pow(LAKE_BLEED, dt);
+    ball.v[0] *= f; ball.v[2] *= f;
+    this.waded += dt;
+    /* the low mass gain: a whole lake is worth about one good sweet */
+    var take = ball.vol * LAKE_FEED * dt;
+    if (take > L.left) take = L.left;
+    if (take > 0) {
+      L.left -= take;
+      ball.vol += take;
+      ball.mass += take * ZDENS[ZONE_SYRUP];
+      ball.r = Math.pow(ball.vol * 3 / (4 * Math.PI), 1 / 3);
+    }
+    /* water sticks to ball immediately on entry and builds up fast while rolling */
+    var soakRate = (was !== now) ? LAKE_DRIP_IN : LAKE_SOAK;
+    var soakStep = soakRate * dt;
+    if (soakStep > 1) soakStep = 1;
+    /* blend tint color toward this lake's color */
+    var tc = L.col;
+    ball.wetTint[0] += (tc[0] - ball.wetTint[0]) * soakStep;
+    ball.wetTint[1] += (tc[1] - ball.wetTint[1]) * soakStep;
+    ball.wetTint[2] += (tc[2] - ball.wetTint[2]) * soakStep;
+    ball.wetAmount  += (1 - ball.wetAmount) * soakStep;
+
+    /* and splats go on more aggressively while in the lake */
+    this.lakeSplat -= dt;
+    if (this.lakeSplat <= 0) {
+      /* much shorter interval = many more splats per second */
+      this.lakeSplat = LAKE_SPLAT * 0.25;
+      this.coat(L.col, 2, ball.r * 0.32);
+    }
+    if (was !== now) this.onEvent('splash', { name: L.name, col: L.col });
+  };
+
+  /* HOW MUCH OF THE GROUND IS UNDER WATER, as a share of a disc of
+     radius `rad` round the ball.
+
+     The fill asks for DENSITY sweets per ball-area and keeps trying until
+     it has them. A lake takes a fifth of that area out of play, so the
+     quota can never be met, so every frame spends its whole attempt
+     budget failing: measured, a step went from 3.76ms to 4.72ms the day
+     lakes went in, and none of it was the lakes - it was the generator
+     grinding at ground that is not there.
+
+     So the quota is asked for the ground that EXISTS. The formula is the
+     area two circles share, which is worth doing exactly rather than
+     approximating: there are at most a couple of lakes and it is one
+     square root and two arc cosines each. */
+  World.prototype.lakeCover = function (rad) {
+    var ball = this.ball, area = 0;
+    for (var i = 0; i < this.lakes.length; i++) {
+      var L = this.lakes[i];
+      var dx = L.x - ball.p[0], dz = L.z - ball.p[2];
+      var d = Math.sqrt(dx * dx + dz * dz);
+      var r1 = rad, r2 = L.r;
+      if (d >= r1 + r2) continue;
+      if (d <= Math.abs(r1 - r2)) {
+        var rm = r1 < r2 ? r1 : r2;
+        area += Math.PI * rm * rm;
+        continue;
+      }
+      var c1 = (d * d + r1 * r1 - r2 * r2) / (2 * d * r1);
+      var c2 = (d * d + r2 * r2 - r1 * r1) / (2 * d * r2);
+      if (c1 > 1) c1 = 1; if (c1 < -1) c1 = -1;
+      if (c2 > 1) c2 = 1; if (c2 < -1) c2 = -1;
+      var k = (-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2);
+      area += r1 * r1 * Math.acos(c1) + r2 * r2 * Math.acos(c2)
+            - 0.5 * Math.sqrt(k > 0 ? k : 0);
+    }
+    return area;
+  };
+
   World.prototype.inSolidZone = function (x, z, rad, food) {
     for (var i = 0; i < this.zones.length; i++) {
       var q = this.zones[i];
@@ -1899,6 +2700,7 @@
        seconds - speed on the clock, net travel ZERO, eight of twelve
        compass directions out and four walled. A gap you cannot pass is not
        a gap, so now it is a diameter and a bit. */
+    if (this.lakes.length && this.inLake(q.x, q.z, q.reach) >= 0) return false;
     var solid = (k === ZONE_RAMP || k === ZONE_TUBE);
     for (i = 0; i < this.zones.length; i++) {
       var o2 = this.zones[i];
@@ -1922,7 +2724,7 @@
        quarter of those are obstacles. P(none) is not small, it is nil. */
     var stamp = ++this.gstamp;
     var list = this.near(q.x, q.z, q.reach + R, stamp);
-    var evicting = 0, seen = this.viewR() * DRAW_PAD;
+    var evicting = 0;
     _marked.length = 0;
     for (i = 0; i < list.length; i++) {
       var o = list[i];
@@ -1932,8 +2734,9 @@
       if (dx * dx + dz * dz >= sep * sep) continue;
       if (o.rad >= q.reach * SMALL || o.live || o.fallen || o.piece ||
           !o.asleep || evicting >= ZONE_EVICT) { this.unmark(); return false; }
-      var sx = o.p[0] - ball.p[0], sz = o.p[2] - ball.p[2];
-      if (sx * sx + sz * sz < seen * seen) { this.unmark(); return false; }
+      var zh = o.h[0] > o.h[1] ? (o.h[0] > o.h[2] ? o.h[0] : o.h[2])
+                               : (o.h[1] > o.h[2] ? o.h[1] : o.h[2]);
+      if (this.onScreen(o.p[0], o.p[2], zh)) { this.unmark(); return false; }
       o.gone = true; _marked.push(o); evicting++;
     }
     if (evicting) this.sweepGone();
@@ -2489,14 +3292,15 @@
   World.prototype.eatZone = function (q, barged) {
     var ball = this.ball;
     var vol = zoneVol(q);
-    var keep = vol * ZDENS[q.k] * GROWTH;
+    var grow = this.growthNow();
+    var keep = vol * ZDENS[q.k] * grow;
     var tot = ball.mass + keep;
     var drag = keep / tot;
     var ease = 1 - drag; ease = ease * ease * ease * ease;
     var slow = 1 - drag * (HEAVY_KEEP + (1 - HEAVY_KEEP) * ease);
     ball.v[0] *= slow; ball.v[2] *= slow;
 
-    ball.vol += vol * GROWTH;
+    ball.vol += vol * grow;
     ball.mass = tot;
     ball.r = Math.pow(ball.vol * 3 / (4 * Math.PI), 1 / 3);
     q.gone = true;
@@ -2532,7 +3336,8 @@
        climb while leaving the events per second exactly where they were.
        The sugar that does not stick crumbles off, so it carries its share
        of the momentum away with it and the arithmetic stays honest. */
-    var keep = b.mass * GROWTH;
+    var grow = this.growthNow();
+    var keep = b.mass * grow;
     var tot = ball.mass + keep;
 
     /* Swallowing something near your own weight used to cost about 39% of
@@ -2552,10 +3357,13 @@
     ball.v[1] *= slow;
     ball.v[2] *= slow;
 
-    ball.vol += vol * GROWTH;
+    ball.vol += vol * grow;
     ball.mass = tot;
     ball.r = Math.pow(ball.vol * 3 / (4 * Math.PI), 1 / 3);
-    var gk = _growthK;
+    /* The lump stuck on the ball is drawn at the cube root of whatever
+       share of it you actually kept, so the picture and the arithmetic
+       cannot drift apart now that the share moves with the ladder. */
+    var gk = Math.pow(grow, 1 / 3);
 
     /* where it sits on the surface, in the ball's own frame, so it turns
        with the ball from now on */
@@ -2628,6 +3436,43 @@
      honest part at once - a hit that very nearly tipped a thing over barely
      scratches you, and only something that would not give an inch takes the
      lot. Mass alone cannot say that. */
+  /* The three things that move with the ladder. All of them read bestTier,
+     which is the highest rung you have actually swallowed - progress the
+     player earned, not time served and not raw size, so sitting still does
+     not harden the shop and a lucky swell does not either. */
+  /* bestTier is -1 before you have swallowed anything, so every one of
+     these clamps at BOTH ends: unclamped, the first few seconds ran a
+     notch off the end of each curve - fractionally slower growth and a
+     fractionally softer shop than the opening settings they are named
+     for. Small, but it meant the numbers did not say what they claim. */
+  function rung(of, by) {
+    var p = of / by;
+    if (p > 1) p = 1;
+    if (p < 0) p = 0;
+    return p;
+  }
+  /* The gravity a loose piece falls under: see SHARD_G. */
+  World.prototype.shardG = function () {
+    var k = this.ball.r / SHARD_R0;
+    if (k < 1) k = 1;
+    if (k > SHARD_G_MAX) k = SHARD_G_MAX;
+    return SHARD_G * k;
+  };
+
+  World.prototype.shedFloor = function () {
+    var p = rung(this.bestTier, SHED_EASE);
+    return SHED_FLOOR_NEW + (SHED_FLOOR - SHED_FLOOR_NEW) * p;
+  };
+  World.prototype.toughNow = function (i) {
+    var t = W.tierTough(i);
+    if (t <= 0) return 0;
+    return t * (1 + TOUGH_GAIN * rung(this.bestTier, W.RUNGS - 1));
+  };
+  World.prototype.growthNow = function () {
+    var p = rung(this.bestTier, GROWTH_EASE);
+    return GROWTH_EARLY + (GROWTH - GROWTH_EARLY) * p;
+  };
+
   World.prototype.shedFraction = function (vn, near) {
     var base = this.baseTop();
     if (base < 1e-6) return 0;
@@ -2639,10 +3484,11 @@
        nearly toppled and you pay nothing, because you nearly had it; charge
        something that did not move a hair and you pay in full. */
     var severity = vn / base;
-    if (severity <= SHED_FLOOR) return 0;
+    var floor = this.shedFloor();
+    if (severity <= floor) return 0;
     var stiff = 1 - (near > 1 ? 1 : (near < 0 ? 0 : near));
     if (stiff < 0.02) return 0;
-    var over = (severity - SHED_FLOOR) / (SHED_FULL - SHED_FLOOR);
+    var over = (severity - floor) / (SHED_FULL - floor);
     if (over > 1) over = 1;
     var frac = (SHED_MIN + (SHED_K - SHED_MIN) * Math.pow(over, SHED_POW)) * stiff;
     return frac > SHED_CAP ? SHED_CAP : frac;
@@ -2729,6 +3575,7 @@
       pc.tier = tier;
       pc.skin = skinOf;
       pc.piece = true;
+      pc.gmul = this.shardG();
       pc.mine = true;
       pc.fallen = true;
       pc.live = true;
@@ -2779,10 +3626,12 @@
 
        Flat 0.6*vn for everything threw nine-metre chunks at eight metres a
        second and five of eight were still tumbling six seconds later. */
+    this.spillFrom(parent, true);
     var share = ball.mass * vn / Math.max(parent.mass, 1e-6);
     var burst = Math.min(Math.max(share, vn * 0.12), vn * 0.9);
     /* and big chunks must not whirl like crumbs */
     var spinCap = Math.min(9, 4 / Math.max(hx, hy, hz));
+    var gsh = this.shardG();
     var i, j, k, made = 0;
 
     for (i = 0; i < n0; i++) for (j = 0; j < n1; j++) for (k = 0; k < n2; k++) {
@@ -2822,6 +3671,7 @@
 
       b.tier = parent.tier;
       b.piece = true;
+      b.gmul = gsh;         // and it comes down rather than sailing away
       b.fallen = true;      // a shard is loose, so it is easier to pick up
       b.live = true;
         b.bump = 0;
@@ -2862,17 +3712,41 @@
     this.shards += made;
     /* `sz` is its width in ball diameters, which is the thing the cost
        rule above turns on and so the thing a tool has to be able to see. */
-    this.onEvent('crunch', { tier: parent.tier, pieces: made, ratio: cr.ratio,
+    this.onEvent('crunch', { tier: parent.tier, skin: parent.skin,
+                             pieces: made, ratio: cr.ratio,
                              sz: bsz / (2 * ball.r) });
     return made;
   };
 
   /* Drop a piece once it is too small to be a bump worth drawing. */
   World.prototype.bury = function () {
-    var ball = this.ball, s;
-    for (var i = ball.stuck.length - 1; i >= 0; i--) {
+    var ball = this.ball, s, i;
+    for (i = ball.stuck.length - 1; i >= 0; i--) {
       s = ball.stuck[i];
       if (Math.max(s.hx, s.hy, s.hz) < ball.r * 0.028) ball.stuck.splice(i, 1);
+    }
+
+    /* A SPLAT IS NOT ANOTHER CRUMB.
+
+       The list was trimmed oldest-first, full stop, and a handful of blobs
+       cannot win a queue against five hundred sweets: measured in the
+       browser, two geliton eaten in the first four seconds and not one
+       splat left on the ball by the time you looked. Which makes the whole
+       point of pouring it on pointless.
+
+       So the splats keep a dozen places of their own, and the trim takes
+       the sweets. They are still shed like anything else when you crash -
+       what you are carrying comes off you, and that includes the sticky. */
+    var gels = 0;
+    for (i = ball.stuck.length - 1; i >= 0; i--) {
+      if (!ball.stuck[i].gel) continue;
+      gels++;
+      if (gels > GEL_STUCK) ball.stuck.splice(i, 1);
+    }
+    i = 0;
+    while (ball.stuck.length > MAX_STUCK && i < ball.stuck.length) {
+      if (ball.stuck[i].gel) { i++; continue; }
+      ball.stuck.splice(i, 1);
     }
     while (ball.stuck.length > MAX_STUCK) ball.stuck.shift();
   };
@@ -2981,9 +3855,11 @@
     ball.p[2] += ball.v[2] * dt;
     /* slides, tubes, puddles, and up and down */
     this.zoneStep(dt);
+    this.lakeStep(dt);
     /* sit it a touch into the ground: a ball bristling with crates reads as
-       hovering if its core sphere is exactly tangent */
-    ball.p[1] = ball.r * 0.95 + ball.h;
+       hovering if its core sphere is exactly tangent - and a touch further
+       into a lake, so the water line cuts across you */
+    ball.p[1] = ball.r * (0.95 - LAKE_SINK * this.lakeWet) + ball.h;
 
     /* rolling without slipping: the spin axis is horizontal and across the
        direction of travel, and omega is v/r */
@@ -2997,6 +3873,11 @@
 
     this.collide(dt);
     this.powerStep(dt);
+    /* Seeded on the first step rather than in the constructor: placeGel
+       asks the placement grid what is already there, and the grid does not
+       exist until the world has been stepped once. */
+    if (!this.gelSeeded) { this.gelSeeded = true; this.seedGel(); }
+    this.gelStep(dt);
 
     /* Crossing a weight milestone is worth knowing about: it is the moment
        a whole rung of the shop turned into food. It was being worked out
@@ -3103,6 +3984,7 @@
     pc.tier = top ? top.tier : 0;
     pc.skin = top ? top.skin : 0;
     pc.piece = true;
+    pc.gmul = this.shardG();
     pc.mine = true;
     pc.fallen = true;
     pc.live = true;
@@ -3184,7 +4066,8 @@
            break into chunks - eight, then sixty-four. Good demolition, and
            a straight road to a thousand live bodies, so breaking stops while
            the street is already crowded. */
-        var tough = (this.bodies.length < this.want * 1.6) ? W.tierTough(b.tier) : 0;
+        var tough = (this.bodies.length < this.want * 1.6)
+                   ? this.toughNow(b.tier) : 0;
         if (tough > 0) {
           /* too big to break at this gear, however hard you hit it - unless
              you are full of sugar crush, which is the whole point of it:
@@ -3198,8 +4081,20 @@
           else P.crunch(_cr, b, vn, ball.mass, this.pieceTarget(), tough);
           if (_cr.ratio >= 1) {
             this.bodies.splice(i, 1);
-            if (this.pool.length < 256) this.pool.push(b);
+            /* SHATTER FIRST, RECYCLE AFTER, and this is not tidiness.
+
+               The parent went on the pool one line before shatter read
+               it, so shatter's own first take() popped the parent back
+               and used it as shard number one - overwriting the position
+               and the rotation that the other twenty-six were still
+               being measured from. They came out stacked inside each
+               other: 68 overlapping pairs on a 3x3x3 break, the worst
+               2.45m deep. The solver then has to get them apart in one
+               step, which is the launch - "some very large items
+               breaking still float over to space". Pushing it after is
+               the whole fix: 68 overlaps becomes 0. */
             this.shatter(b, hnx, hnz, _cr, vn);
+            if (this.pool.length < 256) this.pool.push(b);
             i--;
             continue;
           }
@@ -3208,6 +4103,7 @@
         if (_t.ratio >= 1) {
           P.applyTopple(b, hnx, hnz, _t);
           this.toppled++;
+          this.spillFrom(b, false);
           this.onEvent('topple', { tier: b.tier, ratio: _t.ratio });
         } else if (b.bump <= 0) {
           /* once per bump, not once per frame of leaning on it: resting
@@ -3223,6 +4119,7 @@
             if (_t.ratio >= 1) {
               P.applyTopple(b, hnx, hnz, _t);
               this.toppled++;
+              this.spillFrom(b, false);
               this.freed++;
               this.jammed = false;
               this.jamN = 0;
@@ -3266,7 +4163,7 @@
              someone who can see the wall; nothing in the game reads it. */
           this.blockX = -hnx; this.blockZ = -hnz; this.blockAt = this.time;
           this.onEvent('blocked', {
-            tier: b.tier, ratio: _t.ratio,
+            tier: b.tier, skin: b.skin, ratio: _t.ratio,
             /* how hard you hit it, in flat top speeds: a graze and a
                full-tilt crash both used to make the same noise */
             sev: vn / Math.max(this.baseTop(), 1e-6),
@@ -3408,6 +4305,13 @@
     else if (key === 'drawPad') { DRAW_PAD = v; SPAWN_IN = v + 0.05; SPAWN_PAD = v + 0.40; CULL_PAD = v + 1.00; }
     else if (key === 'refuseBounce') REFUSE_BOUNCE = v;
     else if (key === 'tryPerFrame') TRY_PER_FRAME = v;
+    else if (key === 'ringTries') RING_TRIES = v;
+    else if (key === 'lakeWant') LAKE_WANT = v;
+    else if (key === 'lakeLo') LAKE_LO = v;
+    else if (key === 'lakeHi') LAKE_HI = v;
+    else if (key === 'lakeFeed') LAKE_FEED = v;
+    else if (key === 'lakeTop') LAKE_TOP = v;
+    else if (key === 'ringArc') RING_ARC = v;
     else if (key === 'farPad') FAR_PAD = v;
     else if (key === 'farDens') FAR_DENS = v;
     else if (key === 'farTries') FAR_TRIES = v;
@@ -3422,7 +4326,7 @@
     else if (key === 'tubeMouth') TUBE_MOUTH = v;
     else if (key === 'tubeFit') TUBE_FIT = v;
     else if (key === 'rampClimb') RAMP_CLIMB = v;
-    else if (key === 'growth') { GROWTH = v; _growthK = Math.pow(v, 1 / 3); }
+    else if (key === 'growth') { GROWTH = v; }
     else if (key === 'breakAt') { BREAK_AT = v; W.BREAK_AT = v; }
     else if (key === 'obstShare') OBST_SHARE = v;
     else if (key === 'brittleShare') BRITTLE_SHARE = v;
