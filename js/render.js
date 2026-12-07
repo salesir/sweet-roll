@@ -1646,8 +1646,10 @@
         /* 16 is the poured-and-still-moving material - the same slow
            swirl and skin a spill on the floor gets, with its outline
            nearly round, because this one landed on a ball */
+        /* honey buries splats: they fade out as the coat thickens */
+        var gelFade = 1 - b.wetAmount * 0.9;
         putStyle(this.stuckGel.data, off, st.col || GEL_COL, 0.9, 16,
-                 this.calm ? 0 : (1 - st.pop) * 0.5, 0.42, st.skin / 64);
+                 this.calm ? 0 : (1 - st.pop) * 0.5 * gelFade, 0.42 * gelFade, st.skin / 64);
         continue;
       }
 
@@ -1665,9 +1667,11 @@
       var g = this.calm ? 1 : 1 + (1 - st.pop) * (1 - st.pop) * 0.5;
       M.mCompose(sbat.data, off, _qi, _pi, st.hx * g, st.hy * g, st.hz * g);
       var ssk = W.skin(st.tier, st.skin);
+      /* honey buries stuck sweets too */
+      var stkFade = 1 - b.wetAmount * 0.85;
       putStyle(sbat.data, off, ssk,
-        gloss(st.tier), ssk[3], this.calm ? 0 : (1 - st.pop) * 0.5,
-        bleed(st.tier), ssk[4]);
+        gloss(st.tier) * stkFade, ssk[3], this.calm ? 0 : (1 - st.pop) * 0.5 * stkFade,
+        bleed(st.tier) * stkFade, ssk[4]);
     }
 
     this.ball.reset();

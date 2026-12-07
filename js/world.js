@@ -506,7 +506,7 @@
   var LAKE_LEASE = 3.0;             /* ...and how far past the far edge it is kept */
   var LAKE_TOP = 0.86;              /* your top speed while wading */
   var LAKE_BLEED = 0.72;            /* and what a second of it costs your run */
-  var LAKE_FEED = 0.004;            /* of your own volume, per second in it */
+  var LAKE_FEED = 0.025;            /* of your own volume, per second in it */
   /* AND IN ALL, as a share of your volume when it was made. "Low mass gain"
      is the request, so this is set against what one good mouthful is worth
      rather than against anything that sounds reasonable on its own: the
@@ -514,7 +514,7 @@
      you, so a WHOLE lake is one of those. tools/lake.js measures the ratio
      and fails above one and a half. It was 1.10 - a whole second self -
      which made a lake the best meal in the shop by a factor of seven. */
-  var LAKE_POOL = 0.0045;
+  var LAKE_POOL = 0.028;           /* each lake holds more; depletes visibly */
   var LAKE_ARC = 0.90;              /* half the arc placed ahead of you, radians */
   /* A backstop, in radians across: how big a thing may look and still be
      cleared to make room for a lake. It should never fire, because a lake
@@ -522,7 +522,7 @@
      at all - see placeLake - and it is here because "should never" and
      "does not" are different claims. */
   var LAKE_NOTICE = 0.03;
-  var LAKE_SPLAT = 0.45;            /* seconds between splats thrown over you */
+  var LAKE_SPLAT = 0.18;            /* faster coating; honey-thick cover builds up */
   var LAKE_EDGE = 0.55;             /* how far in, in ball radii, counts as wading */
   /* HOW FAR INTO IT YOU SIT, as a share of your radius. Riding on top of
      a lake is riding on a green floor; sunk an eighth of the way in, with
@@ -1225,7 +1225,7 @@
     this.gelAte++;
     this.onEvent('gel', { r: ball.r, col: g.col || GELITON,
                           spill: !!g.spill, name: g.name || '' });
-    /* geliton soaks into the ball too — covers it with its color */
+    /* geliton soaks into the ball too  Ecovers it with its color */
     var gc = g.col || GELITON;
     var gSoak = 0.35;   /* one blob = 35% of remaining dryness soaked */
     ball.wetTint[0] += (gc[0] - ball.wetTint[0]) * gSoak;
@@ -2473,10 +2473,9 @@
   };
 
   /* How fast the water color soaks into the ball (per second, 0->1). */
-  var LAKE_SOAK     = 2.4;   /* wading: covers ball quickly */
-  var LAKE_DRIP_IN  = 0.9;   /* entering: a fast initial surge */
+  var LAKE_SOAK = 0.55;    /* per second; slow enough to feel like thick liquid */
   /* How fast the tint fades once you leave the water (per second). */
-  var LAKE_FADE     = 0.055; /* slow drip-dry -- water sticks for a while */
+  var LAKE_FADE = 0.040;   /* per second once dry; stays coated for a while */
   /* And the wading. */
   World.prototype.lakeStep = function (dt) {
     var ball = this.ball;
@@ -2513,8 +2512,7 @@
       ball.r = Math.pow(ball.vol * 3 / (4 * Math.PI), 1 / 3);
     }
     /* water sticks to ball immediately on entry and builds up fast while rolling */
-    var soakRate = (was !== now) ? LAKE_DRIP_IN : LAKE_SOAK;
-    var soakStep = soakRate * dt;
+    var soakStep = LAKE_SOAK * dt;
     if (soakStep > 1) soakStep = 1;
     /* blend tint color toward this lake's color */
     var tc = L.col;
@@ -2526,9 +2524,8 @@
     /* and splats go on more aggressively while in the lake */
     this.lakeSplat -= dt;
     if (this.lakeSplat <= 0) {
-      /* much shorter interval = many more splats per second */
-      this.lakeSplat = LAKE_SPLAT * 0.25;
-      this.coat(L.col, 2, ball.r * 0.32);
+      this.lakeSplat = LAKE_SPLAT;
+      this.coat(L.col, 3, ball.r * 0.40);
     }
     if (was !== now) this.onEvent('splash', { name: L.name, col: L.col });
   };
@@ -3648,8 +3645,14 @@
       var b = this.take();
       b.setBox(ex, ey, ez, parent.density);
       var lift = Math.max(ex, ey, ez);
-      M.set3(b.p, px, Math.max(lift, py), pz);
-      M.set3(b.lastP, b.p[0], b.p[1], b.p[2]);
+
+      /* floor is the shard's own half-height; never let it start underground */
+
+      var sy0 = Math.max(lift, Math.max(0, py));
+
+      M.set3(b.p, px, sy0, pz);
+
+      M.set3(b.lastP, px, sy0, pz);
       M.qAxisAngle(b.q, rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1),
         rng.range(0, M.TAU));
       M.qnorm(b.q);
