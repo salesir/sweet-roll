@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sweet Roll</title>
-<link rel="stylesheet" href="css/style.css?v=31">
+<link rel="stylesheet" href="css/style.css?v=45">
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -41,8 +41,18 @@
 
   <div id="bay" hidden>
     <h2 id="bayTitle">Pick a ball</h2>
-    <p id="bayWhat">Gumball — hot pink, high shine, white swirl</p>
+    <p id="bayWhat">Gumball, hot pink, high shine, white swirl</p>
     <div id="bayList" role="radiogroup" aria-labelledby="bayTitle"></div>
+    <div class="baySetting">
+      <button id="btnAsmr" type="button" role="switch" aria-checked="false">
+        <span class="swCopy">
+          <b>ASMR audio</b>
+          <small>Tapping, crinkling, play-doh, ice soup &amp; soft honey</small>
+        </span>
+        <span class="swTrack" aria-hidden="true"><i></i></span>
+        <span class="swState">Off</span>
+      </button>
+    </div>
     <button id="btnBack" type="button" class="big">Done</button>
   </div>
 </div>
@@ -65,17 +75,28 @@
   <b>BOOST</b>
 </button>
 
+<!-- THE SAME WORDS, TWICE, ON PURPOSE.
+
+     #say is the live region: it is clipped to a pixel and exists so a
+     screen reader announces what just happened. #tell is the same text for
+     eyes. For most of this game's life only the first one existed, which
+     meant every goal the game has - the rungs of the ladder, what you are
+     now big enough for, why that chocolate bar will not move, even winning
+     - was announced to screen readers and to nobody else. Players said
+     there were no goals in sight. They were describing it exactly. -->
 <p id="say" role="status" aria-live="polite"></p>
+<div id="tell" aria-hidden="true"><b id="tellWhat"></b><small id="tellHow"></small></div>
 <pre id="debug" hidden></pre>
 <div id="oops" hidden></div>
 
-<script src="js/vmath.js?v=31"></script>
-<script src="js/phys.js?v=31"></script>
-<script src="js/world.js?v=31"></script>
-<script src="js/cam.js?v=31"></script>
-<script src="js/sound.js?v=31"></script>
-<script src="js/gl.js?v=31"></script>
-<script src="js/render.js?v=31"></script>
-<script src="js/main.js?v=31"></script>
+<script src="js/vmath.js?v=45"></script>
+<script src="js/phys.js?v=45"></script>
+<script src="js/world.js?v=45"></script>
+<script src="js/cam.js?v=45"></script>
+<script src="js/asmr-clips.js?v=45"></script>
+<script src="js/sound.js?v=45"></script>
+<script src="js/gl.js?v=45"></script>
+<script src="js/render.js?v=45"></script>
+<script src="js/main.js?v=45"></script>
 </body>
 </html>

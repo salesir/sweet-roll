@@ -1,0 +1,22 @@
+All audio clips in this directory are CC0 1.0 Universal (Public Domain):
+
+Freesound CC0 recordings:
+- tap1, tap2: "ASMR fingernail tap sound.mp3" by Elias79 (Freesound #690082)
+- tap3: "Tapping on glass.wav" by EugeneEverett (Freesound #596517)
+- knock1: "SingleKnock_Wood" by NoisyRedFox (Freesound #742356)
+- dough / slime1: "Slime Squish" by qubodup (Freesound #442772)
+- slime2: "squishing gel between hands" by breadparticles (Freesound #575333)
+- honey1: "Cookie Crunch.wav" by ross_sinc (Freesound #444786)
+- honey2: "Crisp Crunch.m4a" by Yin_Yang_Jake007 (Freesound #443469)
+- crinkle1: "ASMR candy unwrapping.mp3" by Elias79 (Freesound #690079)
+- crinkle2: "choclolate wrapper OWI.WAV" by lenayrossouw (Freesound #707560)
+- ice1, ice2: "Ice clinking in glass.wav" by njjjjjjjjjjjjjjjjjjjjjjjj (Freesound #654244)
+- iceSplash, iceLoop: "Stirring ice in water" by Wigglesworth (Freesound #838103)
+- kalimba: "G4 soft - kalimba" by hollandm (Freesound #691805)
+
+CC0-Public-Domain-Sounds (github.com/lavenderdotpet/CC0-Public-Domain-Sounds):
+- tap4: bb - Books, Paper, Writing / Hardcover Tap 1.wav
+- knock2: BB_Retail Therapy Sample Pack / Ceramic Bowl 1.wav
+- thud1, thud2: BB_Retail Therapy Sample Pack / Cork Lid 1.wav
+- dough1, dough2: Micro Pack - CaptSubtle - Melon / Uncomfortable Gooshy Sounds 1.wav
+- brush1: Micro Pack - Paper Cutter / Caress Paper.wav

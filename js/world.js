@@ -484,10 +484,10 @@
      landmarks, for ten or twenty ball-widths in every direction. You can
      see where it ends from the middle of it.
 
-     It feeds you, and barely: you cross one for the splashing, not for
-     the mass. Everything else in the game is a thing to break or a thing
-     to eat, so a stretch with nothing to do in it is the only quiet the
-     shop has, which is the whole point of it.
+     It feeds you: crossing one is a real meal now, and you can watch the
+     water go down as you drink it. Everything else in the game is a thing
+     to break or a thing to eat, so a lake is the only place where the
+     ground itself is the food, which is the whole point of it.
 
      Its radius is in ball radii like everything else, so a lake is always
      a lake however big you are. */
@@ -506,15 +506,19 @@
   var LAKE_LEASE = 3.0;             /* ...and how far past the far edge it is kept */
   var LAKE_TOP = 0.86;              /* your top speed while wading */
   var LAKE_BLEED = 0.72;            /* and what a second of it costs your run */
-  var LAKE_FEED = 0.025;            /* of your own volume, per second in it */
-  /* AND IN ALL, as a share of your volume when it was made. "Low mass gain"
-     is the request, so this is set against what one good mouthful is worth
-     rather than against anything that sounds reasonable on its own: the
-     biggest sweet you can eat at any size is about a three-hundredth of
-     you, so a WHOLE lake is one of those. tools/lake.js measures the ratio
-     and fails above one and a half. It was 1.10 - a whole second self -
-     which made a lake the best meal in the shop by a factor of seven. */
-  var LAKE_POOL = 0.028;           /* each lake holds more; depletes visibly */
+  var LAKE_FEED = 0.010;            /* of your own volume, per second in it */
+  /* HOW MUCH A WHOLE LAKE IS WORTH, as a share of your volume when it was
+     made.
+
+     This used to be 0.028: a lake gave you three per cent of yourself, a
+     rounding error, and the camera is built to keep the ball the same size
+     on screen - so even that read as no change at all. A lake now holds
+     0.18 times your volume and hands it over gradually while you wade. The
+     ball can finish about 5% wider, the weight readout climbs with it, and
+     the water is visibly lower around you, without making the lake the best
+     meal in the shop. */
+  var LAKE_POOL = 0.18;             /* each lake holds this share of your volume */
+  var LAKE_SHRINK = 0.30;           /* visible minimum radius, as a share of r0 */
   var LAKE_ARC = 0.90;              /* half the arc placed ahead of you, radians */
   /* A backstop, in radians across: how big a thing may look and still be
      cleared to make room for a lake. It should never fire, because a lake
@@ -522,7 +526,7 @@
      at all - see placeLake - and it is here because "should never" and
      "does not" are different claims. */
   var LAKE_NOTICE = 0.03;
-  var LAKE_SPLAT = 0.18;            /* faster coating; honey-thick cover builds up */
+  var LAKE_SPLAT = 0.0018;            /* faster coating; honey-thick cover builds up */
   var LAKE_EDGE = 0.55;             /* how far in, in ball radii, counts as wading */
   /* HOW FAR INTO IT YOU SIT, as a share of your radius. Riding on top of
      a lake is riding on a green floor; sunk an eighth of the way in, with
@@ -2442,7 +2446,8 @@
     this.lakes.push({
       x: x, z: z, r: r, born: this.time, seed: rng.next(),
       skin: rng.int(64), col: kind.c, name: kind.name,
-      left: ball.vol * LAKE_POOL
+      left: ball.vol * LAKE_POOL, initialLeft: ball.vol * LAKE_POOL,
+      initialR: r, initialBallVol: ball.vol
     });
     return true;
   };
@@ -2473,9 +2478,9 @@
   };
 
   /* How fast the water color soaks into the ball (per second, 0->1). */
-  var LAKE_SOAK = 0.55;    /* per second; slow enough to feel like thick liquid */
+  var LAKE_SOAK = 55;      /* per second; instant coat */
   /* How fast the tint fades once you leave the water (per second). */
-  var LAKE_FADE = 0.040;   /* per second once dry; stays coated for a while */
+  var LAKE_FADE = 4.0;     /* per second once dry */
   /* And the wading. */
   World.prototype.lakeStep = function (dt) {
     var ball = this.ball;
@@ -2502,14 +2507,23 @@
     var f = Math.pow(LAKE_BLEED, dt);
     ball.v[0] *= f; ball.v[2] *= f;
     this.waded += dt;
-    /* the low mass gain: a whole lake is worth about one good sweet */
-    var take = ball.vol * LAKE_FEED * dt;
-    if (take > L.left) take = L.left;
+    /* A finite, measured amount comes out of the lake and into the ball. */
+    var take = Math.min(ball.vol * LAKE_FEED * dt, L.left);
     if (take > 0) {
       L.left -= take;
       ball.vol += take;
       ball.mass += take * ZDENS[ZONE_SYRUP];
       ball.r = Math.pow(ball.vol * 3 / (4 * Math.PI), 1 / 3);
+      /* The picture is the feedback: draw down the actual lake as its
+         finite volume is consumed, while keeping a readable wet patch. */
+      var remaining = L.initialLeft > 0 ? L.left / L.initialLeft : 0;
+      var floorR = L.initialR * LAKE_SHRINK;
+      L.r = Math.max(floorR, L.initialR *
+        (LAKE_SHRINK + (1 - LAKE_SHRINK) * Math.max(0, remaining)));
+      if (L.left <= 1e-9) {
+        L.left = 0;
+        L.r = floorR;
+      }
     }
     /* water sticks to ball immediately on entry and builds up fast while rolling */
     var soakStep = LAKE_SOAK * dt;

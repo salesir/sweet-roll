@@ -93,6 +93,9 @@
     this.gt = 0;                // seconds left in which the next one still counts
     this.fallen = false;        // has been knocked over at least once
     this.piece = false;
+    /* Gravity, as a multiple. Crumbs get more of it than the world does -
+       see SHARD_G in world.js for why. Pooled, so World.take resets it. */
+    this.gmul = 1;
     this.gone = false;   /* marked for eviction by the generator */
     this.gmark = 0;      /* placement-grid visit stamp */
     this.dead = false;   /* evicted, but still in the grid until rebuilt */
@@ -489,7 +492,7 @@
   P.stepBody = function (b, dt) {
     if (b.asleep) { M.set3(b.v, 0, 0, 0); M.set3(b.w, 0, 0, 0); return; }
 
-    b.v[1] -= P.GRAVITY * dt;
+    b.v[1] -= P.GRAVITY * b.gmul * dt;
     var damp = Math.pow(P.ANG_DAMP, dt);
     b.w[0] *= damp; b.w[1] *= damp; b.w[2] *= damp;
 

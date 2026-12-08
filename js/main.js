@@ -25,11 +25,15 @@
     bay: document.getElementById('bay'),
     bayList: document.getElementById('bayList'),
     bayWhat: document.getElementById('bayWhat'),
+    asmr: document.getElementById('btnAsmr'),
     back: document.getElementById('btnBack'),
     pad: document.getElementById('pad'),
     padKnob: document.getElementById('padKnob'),
     boost: document.getElementById('boost'),
-    toMenu: document.getElementById('toMenu')
+    toMenu: document.getElementById('toMenu'),
+    tell: document.getElementById('tell'),
+    tellWhat: document.getElementById('tellWhat'),
+    tellHow: document.getElementById('tellHow')
   };
 
   var renderer;
@@ -76,7 +80,11 @@
   /* A slide or a tube is not on the ladder, so it carries its own size and
      its own name; everything else looks both up by rung. */
   function size(d) { return d.big === undefined ? bigness(d.tier) : d.big; }
-  function name(d) { return d.name === undefined ? W.tierName(d.tier) : d.name; }
+  function name(d) {
+    if (d.name !== undefined) return d.name;
+    /* a filled one is called by what is in it: a teacup, not a hut */
+    return W.bodyName(d.tier, d.skin);
+  }
 
   /* The game says nothing.
 
@@ -89,29 +97,56 @@
      `say` is the one exception and it is not on screen: a screen reader
      gets nothing at all from a thud, so the same events are written to a
      visually hidden live region. */
-  var sayT = 0;
-  function say(text) {
-    if (el.say.textContent === text) return;
-    el.say.textContent = text;
-    sayT = 2;
+  /* ONE CALL, TWO AUDIENCES.
+
+     `say` writes the live region for a screen reader and the box in the
+     corner for everyone else. It used to write only the first, which is
+     how a game with a 37-rung ladder, a weight gate and a win condition
+     managed to tell a sighted player nothing whatsoever about any of them.
+
+     `hold` is how long it stays up: a rung of the ladder is progress and
+     waits longer than a thud does. `rank` keeps a smaller message from
+     stamping on a bigger one that is still being read - a crunch two
+     hundred milliseconds after "Now rolling up macarons" must not take
+     the screen back. */
+  /* SHORT. Three or four words, and no sentence that explains itself:
+     "Lost 6 sweets" is a failure message, "6 sweets knocked loose because
+     you were going too fast" is a lecture, and nobody reads a lecture at
+     speed. The one exception is `how`, the second line a power-up gets,
+     because what a prize DOES is the one thing that cannot be guessed. */
+  var sayT = 0, sayRank = 0;
+  function say(text, hold, rank, how) {
+    rank = rank || 0;
+    if (sayT > 0 && rank < sayRank) return;
+    var full = how ? text + '. ' + how : text;
+    if (el.say.textContent !== full) el.say.textContent = full;
+    el.tellWhat.textContent = text;
+    el.tellHow.textContent = how || '';
+    el.tell.classList.add('up');
+    el.tell.classList.toggle('big', rank >= 2);
+    el.tell.classList.toggle('two', !!how);
+    sayT = hold || 2;
+    sayRank = rank;
   }
 
   world.onEvent = function (type, data) {
     if (type === 'tier') {
       S.chime(data.tier);
-      say('Now rolling up ' + W.tierName(data.tier));
+      say('Rolling up ' + W.tierName(data.tier) + 's', 3.4, 2);
     } else if (type === 'eat') {
       S.pop(size(data));
     } else if (type === 'crunch') {
-      S.crunch(size(data));
+      /* what it is made of, so a gobstopper and a marshmallow do not
+         come apart with the same noise */
+      S.crunch(size(data), W.tierVoice(data.tier));
       renderer.rig.shake(0.35 + 0.65 * size(data));
-      say('Smashed a ' + name(data));
+      say('Smashed a ' + name(data), 1.6, 0);
     } else if (type === 'launch') {
       S.chime(10);
     } else if (type === 'shed') {
       S.scatter(size(data));
       renderer.rig.shake(1);
-      say(data.bits + ' sweets knocked loose');
+      say('Lost ' + data.bits + (data.bits === 1 ? ' sweet' : ' sweets'), 2.2, 1);
     } else if (type === 'blocked') {
       S.bonk();
       /* The thing you hit no longer wobbles, so the thump is what says how
@@ -120,7 +155,7 @@
       if (data.sev > 0.25) {
         renderer.rig.shake(Math.min(1, (data.sev - 0.25) * 0.8));
       }
-      say('That ' + name(data) + ' will not shift');
+      say(name(data) + ' is too big', 2.0, 1);
     } else if (type === 'topple') {
       S.thud(size(data));
     } else if (type === 'power') {
@@ -128,20 +163,32 @@
          well as with the sound off. */
       S.chime(data.note);
       renderer.rig.shake(0.8);
-      say(data.name);
+      say(data.name, 3.2, 2, data.does);
     } else if (type === 'milestone') {
       /* a rung of the shop just turned into food */
       S.chime(Math.min(11, data.n));
       renderer.rig.shake(0.5);
-      say('Heavy enough for ' + data.name);
+      say('Heavy enough for ' + data.name, 3.0, 2);
     } else if (type === 'powerEnd') {
       S.thud(0.2);
-      say(data.name + ' wore off');
+      say(data.name + ' over', 1.8, 1);
+    } else if (type === 'gel') {
+      S.pop(0.8);
+      /* the green stuff teaches the rule; a spill you tipped yourself
+         does not need telling twice */
+      if (!data.spill) say('Geliton, always food', 2.2, 1);
+    } else if (type === 'spill') {
+      S.splash(data.smashed ? 0.55 : 0.3);
+      say((data.smashed ? 'Burst a ' : 'Tipped a ') + data.name, 2.0, 1);
+    } else if (type === 'splash') {
+      /* in or out of a lake: the same noise, quieter on the way out */
+      S.lakeSplash(data.out ? 0.25 : 1);
+      if (!data.out) say('Into the ' + data.name, 2.4, 1);
     } else if (type === 'bounce') {
       S.bonk();
     } else if (type === 'complete') {
       S.chime(11);
-      say('You ate the whole sweet shop');
+      say('You ate the whole shop', 9, 3);
     }
   };
 
@@ -298,12 +345,33 @@
     keys = Object.create(null); drag = null; setPush(false);
   });
 
+  function refreshMuteLabel() {
+    el.mute.textContent = S.on ? (S.asmr ? 'ASMR on' : 'Sound on') : 'Sound off';
+    el.mute.setAttribute('aria-pressed', S.on ? 'false' : 'true');
+  }
   function setMute(off) {
-    var on = S.mute(off);
-    el.mute.textContent = on ? 'Sound on' : 'Sound off';
-    el.mute.setAttribute('aria-pressed', on ? 'false' : 'true');
+    S.mute(off);
+    refreshMuteLabel();
   }
   el.mute.addEventListener('click', function () { S.start(); setMute(S.on); });
+
+  function setAsmr(yes, preview) {
+    var on = S.setAsmr(yes);
+    el.asmr.setAttribute('aria-checked', on ? 'true' : 'false');
+    el.asmr.querySelector('.swState').textContent = on ? 'On' : 'Off';
+    refreshMuteLabel();
+    try {
+      if (global.localStorage) global.localStorage.setItem('roll3.asmr', on ? '1' : '0');
+    } catch (e) { /* a game that cannot remember ASMR still plays */ }
+    if (preview && on) S.preview();
+  }
+  try {
+    setAsmr(global.localStorage && global.localStorage.getItem('roll3.asmr') === '1', false);
+  } catch (e) { setAsmr(false, false); }
+  el.asmr.addEventListener('click', function () {
+    S.start();
+    setAsmr(!S.asmr, true);
+  });
 
   /* Steering is read in the camera rig's CONTROL frame, which nothing the
      ball does can move. See the top of cam.js for the spiral that happens
@@ -421,7 +489,7 @@
     el.fillBar.style.width = (p * 100).toFixed(0) + '%';
     if (p >= 0.995) {
       stocked = true;
-      el.fill.textContent = 'Shop stocked — ' + n + ' sweets out there';
+      el.fill.textContent = 'Shop stocked, ' + n + ' sweets out there';
     }
   }
 
@@ -547,12 +615,27 @@
       world.step(FIXED_DT, inp);
       if (sayT > 0) {
         sayT -= FIXED_DT;
-        if (sayT <= 0) el.say.textContent = '';
+        if (sayT <= 0) {
+          el.say.textContent = '';
+          el.tell.classList.remove('up');
+          sayRank = 0;
+        }
       }
       acc -= FIXED_DT;
       steps++;
     }
     if (steps === MAX_SUBSTEPS) acc = 0;
+
+    /* The water you are standing in. Not an event: it is a sound that is
+       either happening or not, and how loud it is depends on how fast you
+       are stirring it. */
+    if (state === 'play' && world.lakeIn >= 0) {
+      var bv = world.ball.v;
+      var wsp = Math.sqrt(bv[0] * bv[0] + bv[2] * bv[2]);
+      S.wade(Math.min(1, 0.2 + wsp / (world.ball.r * 9)));
+    } else {
+      S.wade(0);
+    }
     stats.sim = performance.now() - s0;
     stats.substeps = steps;
 
